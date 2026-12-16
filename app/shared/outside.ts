@@ -28,13 +28,18 @@ export interface PlatformData {
   /** `ac` is whole from this day on; null: on every day. Before it, a day's accepted are only the ones a short list
    *  happened to hold: at least that many, never a known count. */
   acFrom: string | null;
+  /** The problem page of an accepted submission: its id -> page and local day (LeetCode's `ac` days are UTC days).
+   *  Codeforces, LeetCode and SmartInterviews (shared/solved.ts knows the rest); missing in a file from before 2026-12-16. */
+  links?: Links;
 }
+type Links = Record<string, { url: string; day: string }>;
 export type Outside = Partial<Record<PlatformId, PlatformData>>;
 
 /** What one read of a platform gives. It is merged into what is stored: a day read again is replaced, the rest stay. */
 export interface Pull {
   days: Record<string, number>;
   ac: Record<string, string>;
+  links?: Links;
   /** Set when the verdicts stop short of the first submission: `at` = when the oldest one given was made (ms),
    *  `from` = the first day given whole (the day after that one's). */
   cut?: { at: number; from: string };
@@ -63,11 +68,15 @@ function cutOf(times: number[], limit: number, day: (ms: number) => string, any:
 /** Codeforces `user.status`: every submission, with its time and verdict. */
 export function parseCodeforces(json: any): Pull {
   if (json?.status !== 'OK' || !Array.isArray(json.result)) throw new Error(json?.comment || 'unexpected answer');
-  const pull: Pull = { days: {}, ac: {} };
+  const pull: Pull & { links: Links } = { days: {}, ac: {}, links: {} };
   for (const s of json.result) {
     const day = localDay(new Date(s.creationTimeSeconds * 1000));
     pull.days[day] = (pull.days[day] ?? 0) + 1;
-    if (s.verdict === 'OK') pull.ac[s.id] = day;
+    if (s.verdict !== 'OK') continue;
+    pull.ac[s.id] = day;
+    const { contestId, index } = s.problem ?? {};
+    // ids from 100000 up are gym contests, which the problem set does not have
+    if (contestId && index) pull.links[s.id] = { day, url: `https://codeforces.com/${contestId < 100000 ? `problemset/problem/${contestId}/${index}` : `gym/${contestId}/problem/${index}`}` };
   }
   return pull;
 }
@@ -76,10 +85,14 @@ export function parseCodeforces(json: any): Pull {
  *  newest submissions with their verdicts (the public list stops at 20; its list of accepted ones leaves out a
  *  repeat of the same problem, so it is not used). Its days are UTC days, so the accepted ones are filed the same
  *  way: a solve before 05:30 IST lands on the day before. */
-export function parseLeetCode(calendars: string[], recent: { id: string; timestamp: string; statusDisplay: string }[] | null): Pull {
-  const pull: Pull = { days: {}, ac: {} };
+export function parseLeetCode(calendars: string[], recent: { id: string; titleSlug: string; timestamp: string; statusDisplay: string }[] | null): Pull {
+  const pull: Pull & { links: Links } = { days: {}, ac: {}, links: {} };
   for (const c of calendars) for (const [sec, n] of Object.entries(JSON.parse(c) as Record<string, number>)) pull.days[utcDay(+sec)] = n;
-  for (const s of recent ?? []) if (s.statusDisplay === 'Accepted') pull.ac[s.id] = utcDay(+s.timestamp);
+  for (const s of recent ?? []) {
+    if (s.statusDisplay !== 'Accepted') continue;
+    pull.ac[s.id] = utcDay(+s.timestamp);
+    pull.links[s.id] = { day: localDay(new Date(+s.timestamp * 1000)), url: `https://leetcode.com/problems/${s.titleSlug}/` };
+  }
   const cut = cutOf((recent ?? []).map((s) => +s.timestamp * 1000), LC_LIST, (ms) => utcDay(ms / 1000), Object.keys(pull.days).length > 0);
   if (cut) pull.cut = cut;
   return pull;
@@ -122,13 +135,18 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /** SmartInterviews (hive.smartinterviews.in) profile data: a heat map keyed "Thu Nov 12 2026" and the newest 10
  *  submissions with their verdicts. */
 export function parseSmartInterviews(data: any): Pull {
-  const pull: Pull = { days: {}, ac: {} };
+  const pull: Pull & { links: Links } = { days: {}, ac: {}, links: {} };
   for (const [key, n] of Object.entries(data?.userSubmissionsHeatMapData ?? {})) {
     const m = /^\w{3} (\w{3}) (\d{1,2}) (\d{4})$/.exec(key);
     if (m && MONTHS.includes(m[1])) pull.days[`${m[3]}-${pad(MONTHS.indexOf(m[1]) + 1)}-${pad(m[2])}`] = Number(n);
   }
   const recent: any[] = Array.isArray(data?.recentSubmissions) ? data.recentSubmissions : [];
-  for (const s of recent) if (s.verdict === 'Accepted') pull.ac[`${s.problemId}@${s.submittedAt}`] = localDay(s.submittedAt);
+  for (const s of recent) {
+    if (s.verdict !== 'Accepted') continue;
+    const key = `${s.problemId}@${s.submittedAt}`, day = localDay(s.submittedAt);
+    pull.ac[key] = day;
+    if (s.contestSlug && s.problemSlug) pull.links[key] = { day, url: `https://hive.smartinterviews.in/contests/${s.contestSlug}/problems/${s.problemSlug}` }; // as its own profile page links
+  }
   const cut = cutOf(recent.map((s) => Date.parse(s.submittedAt)), SI_LIST, (ms) => localDay(new Date(ms)), Object.keys(pull.days).length > 0);
   if (cut) pull.cut = cut;
   return pull;
@@ -205,7 +223,7 @@ export function lcMaintenance(now = Date.now()): Maintenance | null {
   return m && now >= start - 10 * 60000 && now < start + m.minutes * 60000 + 2 * 3600000 ? m : null;
 }
 
-const LC_QUERY = `query($u:String!,$y:Int){matchedUser(username:$u){userCalendar(year:$y){activeYears submissionCalendar}} recentSubmissionList(username:$u,limit:${LC_LIST}){id timestamp statusDisplay}}`;
+const LC_QUERY = `query($u:String!,$y:Int){matchedUser(username:$u){userCalendar(year:$y){activeYears submissionCalendar}} recentSubmissionList(username:$u,limit:${LC_LIST}){id titleSlug timestamp statusDisplay}}`;
 
 const FETCH: Pullers = {
   async codeforces(h) {
@@ -261,7 +279,10 @@ const FETCH: Pullers = {
   },
 
   async smartinterviews(h) {
-    const j = await getJson(`https://hive.smartinterviews.in/api/user/getUserProfileData?username=${encodeURIComponent(h)}`);
+    const j = await getJson(`https://hive.smartinterviews.in/api/user/getUserProfileData?username=${encodeURIComponent(h)}`).catch((e) => {
+      // "This profile is private and cannot be accessed." (404): only the owner can open it, with the switch on that page
+      throw /profile is private/i.test(e?.message) ? new SiteError('your profile there is private; turn on "Public Profile" at hive.smartinterviews.in/profile', 'refused', 404) : e;
+    });
     if (!j?.data) throw new Error(j?.message || 'unexpected answer');
     return parseSmartInterviews(j.data);
   },
@@ -294,7 +315,7 @@ export function syncOutside(pull: Pullers = FETCH): Promise<Outside> {
         const got = await pull[id](handle, prev.at ? localDay(prev.at) : null);
         // a short list joins the verdicts held so far only if it reaches back to the last sync; if not, `ac` is whole from this list on
         const acFrom = !got.cut ? null : prev.at && got.cut.at <= Date.parse(prev.at) ? prev.acFrom : got.cut.from;
-        return { handle, at, error: null, days: { ...prev.days, ...got.days }, ac: { ...prev.ac, ...got.ac }, acFrom };
+        return { handle, at, error: null, days: { ...prev.days, ...got.days }, ac: { ...prev.ac, ...got.ac }, acFrom, ...(got.links && { links: { ...prev.links, ...got.links } }) };
       } catch (e) {
         return { ...prev, error: why(e, id) };
       }

@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { lcMatch, splitAnswer } from './leetcode';
+import { LC_JAVA_DRIVER, LC_JAVA_IMPORTS, lcMatch, splitAnswer } from './leetcode';
 import { APP_DIR, loadConfig, listTests, loadMeta, Lang, SOURCE, Verdict, Meta, TestCase } from './store';
 
 // All language settings live here so another language can be added without a redesign.
@@ -62,6 +62,18 @@ const versions = new Map<string, string>();
 function compilerVersion(cxx = LANG.compiler()): string {
   if (!versions.has(cxx)) versions.set(cxx, execFileSync(cxx, ['--version'], { encoding: 'utf8' }).split('\n')[0]);
   return versions.get(cxx)!;
+}
+
+/** How to get a language's compiler on this computer, and whether it is here. */
+export const INSTALL: Record<Lang, string> = process.platform === 'darwin'
+  ? { cpp: 'brew install gcc', java: 'brew install --cask temurin' }
+  : { cpp: 'sudo apt install g++', java: 'sudo apt install openjdk-21-jdk' };
+export function hasCompiler(lang: Lang): boolean {
+  try {
+    return !!compilerVersion(lang === 'java' ? JAVA.compiler : LANG.compiler());
+  } catch {
+    return false;
+  }
 }
 
 /** clang has no bits/stdc++.h (it comes with GCC's library), and on macOS g++ is clang: the judge brings one. */
@@ -173,7 +185,7 @@ function compileJava(code: string, debug = false): CompileResult {
     version = compilerVersion(JAVA.compiler);
   } catch {
     // thrown, not a compile error: a Submit on a computer without Java must not count as his wrong answer
-    throw new Error(`Java was not found. Install it with: ${process.platform === 'darwin' ? 'brew install --cask temurin' : 'sudo apt install openjdk-21-jdk'}`);
+    throw new Error(`Java was not found. Install it with: ${INSTALL.java}`);
   }
   const dir = path.join(CACHE, 'bin', sha([version, flags.join(' '), code].join('\0')));
   const bin = path.join(dir, 'Main.class');
@@ -184,9 +196,21 @@ function compileJava(code: string, debug = false): CompileResult {
   }
   const work = `${dir}.${process.pid}.tmp`; // moved into place whole, as in compile()
   fs.mkdirSync(work, { recursive: true });
-  fs.writeFileSync(path.join(work, SOURCE.java), code);
-  const r = spawnSync(JAVA.compiler, [...flags, SOURCE.java], { cwd: work, encoding: 'utf8', env: ENV, timeout: 60000 });
-  const stderr = r.stderr || String(r.error || '');
+  const [his, driver] = code.split(LC_JAVA_DRIVER); // a LeetCode class Solution: the generated class Main is a second file
+  const files = [SOURCE.java, ...(driver ? ['GymMain.java'] : [])];
+  fs.writeFileSync(path.join(work, SOURCE.java), his);
+  if (driver) fs.writeFileSync(path.join(work, files[1]), driver);
+  const r = spawnSync(JAVA.compiler, [...flags, ...(driver ? ['-Xlint:-auxiliaryclass'] : []), ...files], { cwd: work, encoding: 'utf8', env: ENV, timeout: 60000 });
+  let stderr = r.stderr || String(r.error || '');
+  if (driver) { // his line 1 as he typed it, and the caret under it moved back with it
+    const lines = stderr.split('\n');
+    lines.forEach((l, i) => {
+      if (!l.startsWith(LC_JAVA_IMPORTS)) return;
+      lines[i] = l.slice(LC_JAVA_IMPORTS.length);
+      if (/^ *\^/.test(lines[i + 1] ?? '')) lines[i + 1] = lines[i + 1].slice(LC_JAVA_IMPORTS.length);
+    });
+    stderr = lines.join('\n');
+  }
   const ok = r.status === 0 && fs.existsSync(path.join(work, 'Main.class'));
   const saved = { ok, diagnostics: parseDiagnostics(stderr, 'java'), stderr: ok || stderr ? stderr : 'Main.java must declare: public class Main' };
   fs.writeFileSync(path.join(work, 'result.json'), JSON.stringify(saved));

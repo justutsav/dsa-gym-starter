@@ -1,21 +1,22 @@
-// First run (once per gym) and the "Profile, handles and agent" dialog in Settings: a name, a handle for each outside
+// First run (once per gym) and the "Profile, handles and agent" dialog in Settings: a name, the language he codes in, a handle for each outside
 // platform (blank = not linked), the agent that runs in the coach dock, an optional OpenRouter key, and on the first run the
 // extras (the phone app, two browser extensions; afterwards they are tabs in Settings). One form: steps with a progress bar
-// on the first run, two tabs in the dialog (You with the handles, Coach). Every section stays mounted, so one Save sends
+// on the first run, two tabs in the dialog (You with the language and the handles, Coach). Every section stays mounted, so one Save sends
 // them all. Saving goes to POST /api/setup
 // (shared/setup.ts). The key is sent once and never comes back: only its last four.
 import { useEffect, useState } from 'react';
 import type React from 'react';
 import { api } from '../api';
 import { Button, Chip, IconButton, PlatformIcon, Tabs, toast } from '../ui';
-import { ArrowRight, AtSign, BotMessageSquare, Check, ChevronDown, ChevronLeft, CircleAlert, CircleCheck, Copy, Lock, Smartphone, Trash2, UserRound, type LucideIcon } from '../ui/icons';
+import { ArrowRight, AtSign, BotMessageSquare, Check, ChevronDown, ChevronLeft, CircleAlert, CircleCheck, Code, Copy, Lock, Smartphone, Trash2, UserRound, type LucideIcon } from '../ui/icons';
 import { Extensions } from './Extensions';
 import { MARK } from './Mark';
 import { PhoneApp } from './PhoneApp';
 import './setup.css';
 
 export interface SetupInfo {
-  done: boolean; name: string; agent: string; agentCommand: string;
+  done: boolean; name: string; language: string; agent: string; agentCommand: string;
+  languages: { id: string; name: string; installed: boolean; install: string }[];
   platforms: { id: string; name: string; handle: string }[];
   agents: { id: string; name: string; installed: boolean | null; install: string | null; note: string | null }[];
   openrouter: { set: boolean; hint: string }; openrouterModel: string;
@@ -34,9 +35,10 @@ function Copyable({ text }: { text: string }) {
   );
 }
 
-type Sec = 'you' | 'handles' | 'coach' | 'phone';
+type Sec = 'you' | 'language' | 'handles' | 'coach' | 'phone';
 const SECTIONS: { id: Sec; label: string; icon: LucideIcon; title: string; soft: string }[] = [
   { id: 'you', label: 'You', icon: UserRound, title: 'Who is practising?', soft: 'The coach calls you by this name.' },
+  { id: 'language', label: 'Language', icon: Code, title: 'What do you code in?', soft: 'New problems open in it, and the coach uses it. You can switch on any problem.' },
   { id: 'handles', label: 'Handles', icon: AtSign, title: 'Where else do you solve?', soft: 'Solves there join your calendar. Leave a site blank to skip it.' },
   { id: 'coach', label: 'Coach', icon: BotMessageSquare, title: 'Pick your coach', soft: 'The agent that runs in the dock beside your code.' },
   { id: 'phone', label: 'Phone', icon: Smartphone, title: 'Extras', soft: 'Optional. Both are in Settings too.' },
@@ -52,6 +54,7 @@ function sectionOf(message: string, info: SetupInfo): Sec {
 /** The form. `first`: the first-run steps (Back, Next or Skip, Start); otherwise the Settings dialog's tabs (Save and Cancel). */
 export function SetupForm({ info, first, onSaved, onCancel }: { info: SetupInfo; first?: boolean; onSaved(info: SetupInfo): void; onCancel?(): void }) {
   const [name, setName] = useState(info.name);
+  const [language, setLanguage] = useState(info.language);
   const [handles, setHandles] = useState(() => Object.fromEntries(info.platforms.map((p) => [p.id, p.handle])));
   // the first run starts on an agent this computer has, when there is one
   const [agent, setAgent] = useState(() => (first && info.agents.find((a) => a.id === info.agent)?.installed === false && info.agents.find((a) => a.installed)?.id) || info.agent);
@@ -70,7 +73,7 @@ export function SetupForm({ info, first, onSaved, onCancel }: { info: SetupInfo;
   const save = () => {
     setBusy(true);
     setError('');
-    api<SetupInfo>('POST', 'setup', { name, platforms: handles, agent, agentCommand: command, openrouterKey: orKey, openrouterRemove: orRemove, openrouterModel: orModel }).then(
+    api<SetupInfo>('POST', 'setup', { name, language, platforms: handles, agent, agentCommand: command, openrouterKey: orKey, openrouterRemove: orRemove, openrouterModel: orModel }).then(
       (saved) => { setBusy(false); setOrKey(''); setOrRemove(false); onSaved(saved); },
       (err) => { setBusy(false); setError(err.message); const s = sectionOf(err.message, info); setSec(!first && s === 'handles' ? 'you' : s); },
     );
@@ -83,6 +86,7 @@ export function SetupForm({ info, first, onSaved, onCancel }: { info: SetupInfo;
   };
   const empty = sec === 'you' ? !name.trim() : sec === 'handles' ? !Object.values(handles).some((h) => h.trim()) : false;
   const picked = info.agents.find((a) => a.id === agent);
+  const coding = info.languages.find((l) => l.id === language);
   const head = (id: Sec) => {
     const s = SECTIONS.find((x) => x.id === id)!;
     return first ? <div className="setup-sec-head"><h2>{s.title}</h2><span className="setup-soft">{s.soft}</span></div> : null;
@@ -116,6 +120,23 @@ export function SetupForm({ info, first, onSaved, onCancel }: { info: SetupInfo;
                 onChange={(e) => setName(e.target.value)} />
             </label>
           </div>
+        </section>
+
+        <section className="setup-sec" data-section="language" hidden={sec !== (first ? 'language' : 'you')}>
+          {head('language')}
+          {!first && <div className="setup-sec-head"><b>Language</b><span className="setup-soft">New problems open in it. You can switch on any problem.</span></div>}
+          <div className="setup-agents" role="radiogroup" aria-label="Programming language">
+            {info.languages.map((l) => (
+              <label key={l.id} className={`setup-agent${language === l.id ? ' is-on' : ''}`}>
+                <input type="radio" name="language" value={l.id} checked={language === l.id} onChange={() => setLanguage(l.id)} />
+                <span className="setup-agent-name">{l.name}</span>
+                {l.installed ? <Chip icon={CircleCheck} className="setup-ok" data-state="installed">Installed</Chip> : <Chip icon={CircleAlert} data-state="missing">Not installed</Chip>}
+              </label>
+            ))}
+          </div>
+          {coding && !coding.installed && (
+            <div className="setup-agent-detail" data-detail="install-language"><span className="field-label">To run {coding.name} here, install it in a terminal:</span><Copyable text={coding.install} /></div>
+          )}
         </section>
 
         <section className="setup-sec" data-section="handles" hidden={sec !== (first ? 'handles' : 'you')}>

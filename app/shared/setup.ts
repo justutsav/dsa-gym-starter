@@ -1,10 +1,11 @@
 // First run: who the gym is for, which outside platforms to read, which agent runs in the dock. One screen, once per
-// gym; the answers live in config.json (`setupDone`, `profile`, `platforms`, `agent`, `agentCommand`).
+// gym; the answers live in config.json (`setupDone`, `profile`, `language`, `platforms`, `agent`, `agentCommand`).
 import { AGENTS, isAgentId, onPath, splitArgv } from './agent';
 import { KEY_SHAPE, MODEL_SHAPE, keyHint, saveOpenRouterKey } from './openrouter';
+import { INSTALL, hasCompiler } from './judge';
 import { PLATFORMS } from './outside';
 import { phoneFiles, repoSlug } from './updates';
-import { loadConfig, P, readJson, writeJson, type AgentId } from './store';
+import { asLang, loadConfig, P, readJson, writeJson, type AgentId, type Lang } from './store';
 
 const HANDLE = /^[\w.\-@]{1,64}$/;
 
@@ -24,7 +25,7 @@ export function reopenUnansweredSetup(): boolean {
 
 /** `openrouterKey`: a new key, null to delete the saved one, undefined to leave it as it is. */
 export interface SetupAnswers {
-  name: string; platforms: Record<string, string>; agent: AgentId; agentCommand: string;
+  name: string; language: Lang; platforms: Record<string, string>; agent: AgentId; agentCommand: string;
   openrouterKey?: string | null; openrouterModel: string;
 }
 
@@ -64,13 +65,13 @@ export function checkSetup(body: any, pathVar: string): SetupAnswers {
   }
   const openrouterModel = String(body?.openrouterModel ?? '').trim();
   if (openrouterModel && !MODEL_SHAPE.test(openrouterModel)) throw new Error('OpenRouter model: a slug such as openai/gpt-5 or ~anthropic/claude-sonnet-latest');
-  return { name, platforms, agent: body.agent, agentCommand, openrouterModel, ...(openrouterKey !== undefined && { openrouterKey }) };
+  return { name, language: asLang(body.language), platforms, agent: body.agent, agentCommand, openrouterModel, ...(openrouterKey !== undefined && { openrouterKey }) };
 }
 
 /** Writes the answers and marks the gym set up. A handle left out is removed from config.json. */
 export function saveSetup(a: SetupAnswers): void {
   if (a.openrouterKey !== undefined) saveOpenRouterKey(a.openrouterKey);
-  patch({ setupDone: true, profile: { name: a.name }, platforms: a.platforms, agent: a.agent, agentCommand: a.agentCommand, openrouterModel: a.openrouterModel });
+  patch({ setupDone: true, profile: { name: a.name }, language: a.language, platforms: a.platforms, agent: a.agent, agentCommand: a.agentCommand, openrouterModel: a.openrouterModel });
 }
 
 /** What the screen needs: the answers so far, the platforms the app reads, and which agents are installed. */
@@ -79,6 +80,8 @@ export function setupInfo(pathVar: string) {
   return {
     done: c.setupDone,
     name: c.profile.name,
+    language: asLang(c.language),
+    languages: ([['cpp', 'C++'], ['java', 'Java']] as const).map(([id, name]) => ({ id, name, installed: hasCompiler(id), install: INSTALL[id] })),
     agent: c.agent,
     agentCommand: c.agentCommand,
     openrouter: keyHint(), // never the key itself
@@ -97,6 +100,6 @@ export function setupInfo(pathVar: string) {
 }
 
 /** The first message the new agent gets: the rest of the setup is a conversation, in the agent's own words. */
-export function firstSessionText(name: string): string {
-  return `I just installed DSA Gym and finished its setup screen.${name ? ` My name is ${name}.` : ''} Read CLAUDE.md, then ask me, one question at a time, my level and the language I like to be taught in. Write my answers into learnings.md (line 1 must read "# Learnings — <my name>"), then run gym check-learnings.`;
+export function firstSessionText(name: string, language: Lang): string {
+  return `I just installed DSA Gym and finished its setup screen.${name ? ` My name is ${name}.` : ''} I code in ${language === 'java' ? 'Java' : 'C++'}. Read CLAUDE.md, then ask me, one question at a time, my level and the language I like to be taught in. Write my answers, and the language I code in, into learnings.md (line 1 must read "# Learnings — <my name>"), then run gym check-learnings.`;
 }

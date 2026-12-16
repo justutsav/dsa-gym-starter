@@ -141,3 +141,31 @@ test('outside platforms: their days keep the streak and show beside the gym\'s o
   assert.deepEqual(c.outside[1].days, { '2026-11-29': 4, '2026-11-30': 1 });
   assert.deepEqual(c.outside.map((o) => o.acceptedFrom), [null, '2026-11-30']); // from which day each platform's accepted are whole
 });
+
+test('solved links: each problem once a day, the same LeetCode problem from the gym and the site counted once, no invented link', () => {
+  const lc = { ...meta('p1', 1), source: { url: 'https://leetcode.com/problems/two-sum/' } } as Meta;
+  const own = { ...meta('p2', 1), title: 'Odd Sock' };
+  const page = { ...meta('p3', 1), origin: { site: 'x', url: 'https://x.y/z', group: '' } } as Meta;
+  const at = '2026-12-01T12:00:00';
+  const pf = (ac: Record<string, string>, links?: object) => ({ handle: 'a', at: null, error: null, days: {}, ac, acFrom: null, links }) as never;
+  const s = computeStats({
+    problems: [lc, own, page], submissions: [sub('p1', 'WA', at), sub('p1', 'AC', at), sub('p1', 'AC', at), sub('p2', 'AC', at), sub('p3', 'AC', at)],
+    events: [], mistakes: [], taxonomy, config: DEFAULT_CONFIG, now: NOW,
+    outside: {
+      // solved after midnight: LeetCode's UTC day is the day before, the list goes by his day
+      leetcode: pf({ 1: '2026-11-30', 2: '2026-11-29' }, { 1: { day: '2026-12-01', url: 'https://leetcode.com/problems/two-sum/' } }),
+      codechef: pf({ '09:17 PM 01/12/26 CAKEQUEUE': '2026-12-01', '09:30 PM 01/12/26 CAKEQUEUE': '2026-12-01' }),
+      hackerrank: pf({ 'master/arrays-ds': '2026-12-01', 'week-1/tree': '2026-12-01' }),
+      smartinterviews: pf({ 'a@1': '2026-12-01', 'a@2': '2026-12-01', 'b@3': '2026-12-01' }),
+    },
+  } as StatsInput).calendar.solved;
+  assert.deepEqual(s['2026-12-01'], {
+    links: [
+      'https://leetcode.com/problems/two-sum/', 'https://www.codechef.com/problems/CAKEQUEUE',
+      'https://www.hackerrank.com/challenges/arrays-ds/problem', 'https://www.hackerrank.com/contests/week-1/challenges/tree',
+    ],
+    more: ['Odd Sock', '2 accepted on SmartInterviews'],
+  });
+  assert.deepEqual(Object.keys(s).sort(), ['2026-11-29', '2026-12-01']);
+  assert.deepEqual(s['2026-11-29'], { links: [], more: ['1 accepted on LeetCode'] });
+});

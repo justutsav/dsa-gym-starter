@@ -10,8 +10,7 @@ import {
 } from './store';
 
 export function saveCode(id: string, code: string, lang: Lang = 'cpp'): void {
-  const meta = loadMeta(id); // validates the id
-  if (lang === 'java' && meta.checker === 'leetcode') throw new Error('LeetCode problems run in C++ only');
+  loadMeta(id); // validates the id
   writeFileAtomic(P.workspace(id, lang), code);
   const state = loadState();
   const codePath = path.relative(GYM_DIR, P.workspace(id, lang));
@@ -62,10 +61,10 @@ export function runSamples(id: string, code: string, customInput?: string, lang:
     const lc = meta.checker === 'leetcode';
     const why = lc ? unsupported(meta) : null;
     if (why) return { ...nothingRun(), inputs: {}, notice: notBuilt(why) };
-    const program = lc ? lcProgram(meta, code) : code; // a LeetCode class Solution gets a generated main()
+    const program = lc ? lcProgram(meta, code, lang) : code; // a LeetCode class Solution gets a generated main()
     const samples = listTests(id).filter((x) => x.sample);
     const res: RunOutput = { ...(await judgeTests(meta, program, samples, lang)), inputs: {} };
-    if (lc) res.compileOutput = lcCompileText(res.compileOutput);
+    if (lc) res.compileOutput = lcCompileText(res.compileOutput, lang);
     for (const t of samples) {
       res.inputs[t.name] = { input: fs.readFileSync(t.inFile, 'utf8'), expected: fs.readFileSync(t.outFile, 'utf8') };
     }
@@ -74,7 +73,7 @@ export function runSamples(id: string, code: string, customInput?: string, lang:
       res.custom = { ...r, input: customInput };
       if (lc) {
         try {
-          const l = await lcRun(meta.source!, code, customInput);
+          const l = await lcRun(meta.source!, code, customInput, lang);
           if (l.expected) {
             res.custom.expected = l.expected;
             if (r.status === 'pass' && !lcMatch(l.expected, r.got ?? '', !!meta.source?.anyOrder)) res.custom.status = 'wa';
@@ -116,13 +115,13 @@ export const loadDetail = (problem: string, n: number) => readJson<SubmissionDet
 export const LC_TEST = 'LeetCode test'; // the one failing test LeetCode sends back; he sees it free (LeetCode shows it too)
 
 /** A LeetCode problem's Submit: compiled here first (a compile error stays here), then judged by LeetCode. */
-async function judgeLeetCode(meta: ReturnType<typeof loadMeta>, code: string): Promise<JudgeResult & { inputs?: RunOutput['inputs']; lc?: LcVerdict }> {
+async function judgeLeetCode(meta: ReturnType<typeof loadMeta>, code: string, lang: Lang): Promise<JudgeResult & { inputs?: RunOutput['inputs']; lc?: LcVerdict }> {
   if (!unsupported(meta)) {
     // what is sent: his code with his prints switched off (lcWrap); a class Solution needs a main() to compile here
-    const c = compile(lcProgram(meta, lcWrap(code)));
-    if (!c.ok) return { ...nothingRun(), verdict: 'CE', compiled: false, diagnostics: c.diagnostics, compileOutput: `${lcCompileText(c.stderr)}\nNot sent to LeetCode: it does not compile.` };
+    const c = compile(lcProgram(meta, lcWrap(code, lang), lang), 'release', lang);
+    if (!c.ok) return { ...nothingRun(), verdict: 'CE', compiled: false, diagnostics: c.diagnostics, compileOutput: `${lcCompileText(c.stderr, lang)}\nNot sent to LeetCode: it does not compile.` };
   }
-  const v = await lcSubmit(meta.source!, code).catch((e) => {
+  const v = await lcSubmit(meta.source!, code, lang).catch((e) => {
     if (e instanceof LcError) e.message += `\nYour code is saved, and nothing was counted here.${unsupported(meta) ? '' : ' Run still checks the examples on this laptop.'}`;
     throw e;
   });
@@ -142,7 +141,7 @@ export function submit(id: string, code: string, lang: Lang = 'cpp'): Promise<{ 
   return enqueue(async () => {
     saveCode(id, code, lang);
     const meta = loadMeta(id);
-    const result: Awaited<ReturnType<typeof judgeLeetCode>> = meta.checker === 'leetcode' ? await judgeLeetCode(meta, code) : await judge(id, code, 'all', lang);
+    const result: Awaited<ReturnType<typeof judgeLeetCode>> = meta.checker === 'leetcode' ? await judgeLeetCode(meta, code, lang) : await judge(id, code, 'all', lang);
     const n = Math.max(0, ...loadSubmissions().map((s) => s.n)) + 1;
     const codeFile = P.data('submissions', id, `${n}.${lang}`);
     writeFileAtomic(codeFile, code);

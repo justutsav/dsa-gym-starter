@@ -1,19 +1,16 @@
 package com.dsagym.phone;
 
 import android.Manifest;
-import android.app.Activity;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.text.format.DateFormat;
 import android.util.Log;
-import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -22,13 +19,6 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.HashSet;
 import java.util.Set;
 import org.json.JSONArray;
@@ -125,62 +115,6 @@ public class ContestAlarmsPlugin extends Plugin {
     @PermissionCallback
     private void notifyAnswered(PluginCall call) {
         call.resolve(state());
-    }
-
-    /** Downloads the release's .apk (github.com only) into the cache, then opens Android's installer on it. */
-    @PluginMethod
-    public void install(PluginCall call) {
-        String url = call.getString("url", "");
-        if (!url.startsWith("https://github.com/")) {
-            call.reject("not a release file");
-            return;
-        }
-        // off the main thread: the download; the installer is opened on the UI thread
-        new Thread(() -> {
-            File apk = new File(getContext().getCacheDir(), "update.apk");
-            try {
-                download(url, apk);
-                PackageInfo info = getContext().getPackageManager().getPackageArchiveInfo(apk.getPath(), 0);
-                if (info == null || !getContext().getPackageName().equals(info.packageName)) throw new IOException("not this app");
-                Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
-                Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                Activity a = getActivity();
-                a.runOnUiThread(() -> a.startActivity(i));
-                call.resolve();
-            } catch (Exception e) {
-                apk.delete(); // a half-written file must never reach the installer
-                call.reject(Contests.why(e));
-            }
-        }).start();
-    }
-
-    /** Writes the whole file, sending "install" {part} at each new whole percent. Any failure throws. */
-    private void download(String url, File apk) throws IOException {
-        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
-        try {
-            h.setConnectTimeout(15000);
-            h.setReadTimeout(30000);
-            int code = h.getResponseCode();
-            if (code != 200) throw new IOException("HTTP " + code);
-            long total = h.getContentLengthLong(), got = 0;
-            long last = -1;
-            try (InputStream in = h.getInputStream(); OutputStream out = new FileOutputStream(apk)) {
-                byte[] buf = new byte[16384];
-                for (int n; (n = in.read(buf)) > 0; ) {
-                    out.write(buf, 0, n);
-                    got += n;
-                    if (total > 0 && got * 100 / total != last) {
-                        last = got * 100 / total;
-                        JSObject d = new JSObject();
-                        d.put("part", last / 100.0);
-                        notifyListeners("install", d);
-                    }
-                }
-            }
-        } finally {
-            h.disconnect();
-        }
     }
 
     /** the channel he turned down that a reminder needs (the alarm's first), or null: everything that is on can come */

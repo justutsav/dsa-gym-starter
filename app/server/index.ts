@@ -315,8 +315,8 @@ const routes: [string, RegExp, Handler][] = [
     const why = lc ? unsupported(meta) : null;
     if (why) throw new HttpError(400, notBuilt(why));
     saveCode(m[1], code, lang);
-    const c = compile(lc ? lcProgram(meta, code) : code, 'debug', lang);
-    if (!c.ok) return { compiled: false, diagnostics: c.diagnostics, compileOutput: lc ? lcCompileText(c.stderr) : c.stderr };
+    const c = compile(lc ? lcProgram(meta, code, lang) : code, 'debug', lang);
+    if (!c.ok) return { compiled: false, diagnostics: c.diagnostics, compileOutput: lc ? lcCompileText(c.stderr, lang) : c.stderr };
     const input = typeof body.input === 'string' ? body.input.slice(0, 1024 * 1024) : '';
     return { compiled: true, diagnostics: c.diagnostics, state: await debugStart(c.bin, input, debugLines(body.breakpoints)) };
   }],
@@ -409,7 +409,7 @@ const routes: [string, RegExp, Handler][] = [
       // the first message below is the greeting: the daily one would only repeat it
       writeJson(P.data('app.json'), { ...readJson<object>(P.data('app.json'), {}), lastGreetDay: localDay(new Date()) });
       coach.restart(false);
-      coach.request('setup', firstSessionText(answers.name));
+      coach.request('setup', firstSessionText(answers.name, answers.language));
     } else if (changed) coach.restart(false); // another agent: its own fresh chat
     if (!NO_SYNC) void syncOutside().catch((e) => console.error(`outside sync failed: ${e.message}`));
     return setupInfo(coachEnv().PATH);

@@ -103,3 +103,13 @@ test('waiting for a verdict survives a failed answer; five in a row end it and s
   await assert.rejects(waitForVerdict(async () => { n++; throw new Error('HTTP 502'); }, 1), /^Error: LeetCode: no verdict came \(HTTP 502\)\nIt did take your code/);
   assert.equal(n, 5);
 });
+
+test('a private SmartInterviews profile: the sync says which switch opens it, and keeps the days', async () => {
+  const held = { handle: 'someone', at: '2026-12-14T15:26:54+05:30', error: null, days: { '2026-12-14': 3 }, ac: {}, acFrom: null };
+  writeJson(P.config(), { platforms: { smartinterviews: 'someone' } });
+  writeJson(P.data('outside.json'), { smartinterviews: held });
+  answer('{"status":false,"message":"This profile is private and cannot be accessed.","data":{}}', 404); // its answer on 2026-12-16
+  assert.deepEqual((await syncOutside()).smartinterviews, { ...held, error: 'your profile there is private; turn on "Public Profile" at hive.smartinterviews.in/profile' });
+  answer('{"status":false,"message":"User someone does not exist.","data":{}}', 400);
+  assert.equal((await syncOutside()).smartinterviews!.error, 'User someone does not exist. (HTTP 400)');
+});

@@ -331,10 +331,21 @@ export function parseJdbFrames(text: string): DebugFrame[] {
   }));
 }
 
+/** `javap -p -l` of every class file -> which class each line of Main.java is in. */
+export function parseJavapLines(text: string): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const part of text.split(/^Compiled from /m)) {
+    const name = /^"Main\.java"\n[^\n]*?\b(?:class|interface|enum) ([\w$.]+)/.exec(part)?.[1];
+    if (name) for (const m of part.matchAll(/^\s+line (\d+): \d+$/gm)) if (!out.has(Number(m[1]))) out.set(Number(m[1]), name);
+  }
+  return out;
+}
+
 class Jdb extends Session {
   private out = '';
   private waiter: { test(s: string): boolean; resolve(s: string): void } | null = null;
   private bps = new Set<number>();
+  private classAt: Map<number, string>; // a line of Main.java -> its class (Solution, Main$Node): jdb wants both
   private at = 0; // jdb's current frame
   private pausing = false; // Pause sent: the waiting step answers once every thread is suspended
   private suspended = false; // paused by Pause (not by an event): Resume is jdb's `resume`
@@ -350,6 +361,8 @@ class Jdb extends Session {
     ].join('\n'));
     // in the sandbox the network is its own, so any port is free; outside it, a random high one
     super(['sh', 'run.sh', String(haveBwrap() ? 5005 : 20000 + Math.floor(Math.random() * 30000))], work);
+    const files = fs.readdirSync(classDir).filter((f) => f.endsWith('.class')).map((f) => path.join(classDir, f));
+    this.classAt = parseJavapLines(spawnSync('javap', ['-p', '-l', ...files], { encoding: 'utf8', timeout: 15000 }).stdout ?? '');
   }
 
   protected onData(d: string) {
@@ -395,8 +408,9 @@ class Jdb extends Session {
 
   private async setBreakpoints(lines: number[]) {
     const want = new Set(lines);
-    for (const line of this.bps) if (!want.has(line)) { this.bps.delete(line); await this.cmd(`clear Main:${line}`); }
-    for (const line of want) if (!this.bps.has(line)) { this.bps.add(line); await this.cmd(`stop at Main:${line}`); }
+    const at = (line: number) => `${this.classAt.get(line) ?? 'Main'}:${line}`;
+    for (const line of this.bps) if (!want.has(line)) { this.bps.delete(line); await this.cmd(`clear ${at(line)}`); }
+    for (const line of want) if (!this.bps.has(line)) { this.bps.add(line); await this.cmd(`stop at ${at(line)}`); }
   }
 
   async start(lines: number[]) {

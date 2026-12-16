@@ -175,13 +175,7 @@ body { overflow: auto; font-size: var(--ph-fs-body); }
 .ph-up h2 { margin-top: 8px; font-size: var(--ph-fs-title); font-weight: 600; }
 .ph-up p { margin-bottom: 12px; color: var(--text-2); }
 .ph-up-tile { display: grid; place-items: center; width: 64px; height: 64px; border: 1px solid var(--line-strong); border-radius: var(--ph-r); background: var(--raised); }
-.ph-up-go { position: relative; overflow: hidden; width: 100%; }
-.ph-up-go span { position: relative; }
-.ph-up-go.is-loading { background: var(--raised); border-color: var(--line-strong); color: var(--text); }
-.ph-up-go i { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); transform-origin: left; transition: transform var(--t-med) linear; }
-.ph-up-go:disabled { cursor: default; }
-.ph-up-alert { color: var(--wa); font-size: var(--ph-fs-label); line-height: 1.35; }
-.ph-up-link { display: grid; place-items: center; min-height: var(--ph-target); padding: 0 16px; color: var(--text-2); font-size: var(--ph-fs-label); text-decoration: underline; }
+.ph-up-go { width: 100%; }
 .ph-news { display: grid; width: 100%; padding: 4px 0; text-align: left; }
 .ph-news li { min-height: 36px; padding: 6px 0; border-bottom: 1px solid var(--line); color: var(--text-2); font-size: var(--ph-fs-label); line-height: 1.4; }
 .ph-news li:last-child { border-bottom: 0; }
@@ -253,7 +247,7 @@ body { overflow: auto; font-size: var(--ph-fs-body); }
 
 /* reduced motion: no slide, no spin, no fade; the content stays */
 @media (prefers-reduced-motion: reduce) {
-  .ph-sheet, .ph-scrim, .ph-switch i, .ph-up-go i { transition: none; }
+  .ph-sheet, .ph-scrim, .ph-switch i { transition: none; }
   .ph-spin { animation: none; }
 }
 

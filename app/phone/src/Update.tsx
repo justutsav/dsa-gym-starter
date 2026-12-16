@@ -1,11 +1,10 @@
 // A newer DSA Gym on GitHub (the laptop app's releases, tags vX.Y.Z) with an .apk (iPhone: an .ipa) attached. The sheet
 // opens by itself once per version (closing it, however, keeps that version closed); "Check for updates" opens it again.
-// Android downloads the .apk inside the app and asks Android's installer (Alarms.install); an iPhone installs no app from a
-// link, so its button opens the release page. In a browser (vite dev, test/ui/check-phone.js) GitHub is never asked:
+// "Update now" opens the .apk in his browser, and Android installs it from there: an app that installs apps itself is blocked by
+// Play Protect (v0.1.7). An iPhone installs no app from a link, so its button opens the release page. In a browser (vite dev, test/ui/check-phone.js) GitHub is never asked:
 // localStorage 'phone.release' stands in for its answer.
 import { Capacitor } from '@capacitor/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alarms } from './alarms';
+import { useCallback, useEffect, useState } from 'react';
 import { Sheet } from './Sheet';
 
 declare const __APP_VERSION__: string; // versionName in android/app/build.gradle (vite.config.mts)
@@ -13,14 +12,10 @@ declare const __REPO__: string; // "owner/name" from the laptop app's package.js
 
 export interface Rel { version: string; url: string; page: string; notes: string } // url: the .apk (iPhone: the release page)
 export type Check = 'idle' | 'checking' | 'latest' | 'failed';
-/** the download's state lives here, so a sheet closed during it shows the running one when it opens again */
 export interface Update {
   rel: Rel | null; sheet: boolean; check: Check;
   look(): void; // Check for updates: opens the sheet even for a version closed before
   dismiss(): void;
-  part: number | null; // the download's share, 0 to 1; null when not downloading
-  failure: { reason: string } | null;
-  go(): void; // Update now
 }
 
 const IOS = Capacitor.getPlatform() === 'ios';
@@ -101,20 +96,7 @@ export function useUpdate(): Update {
     setSheet(false);
   }, [rel]);
 
-  const [part, setPart] = useState<number | null>(null);
-  const [failure, setFailure] = useState<{ reason: string } | null>(null);
-  const busy = useRef(false); // one download at a time, however often the button is tapped
-  const go = useCallback(() => {
-    if (!rel || busy.current) return;
-    busy.current = true;
-    setFailure(null);
-    setPart(0);
-    const listening = Alarms.addListener('install', (p) => setPart(p.part));
-    Alarms.install({ url: rel.url })
-      .then(() => setPart(null), (e) => { setPart(null); setFailure({ reason: String(e?.message ?? '') }); })
-      .finally(() => { busy.current = false; listening.then((l) => l.remove()); });
-  }, [rel]);
-  return { rel, sheet, check, look, dismiss, part, failure, go };
+  return { rel, sheet, check, look, dismiss };
 }
 
 export const Mark = ({ size = 28 }: { size?: number }) => (
@@ -129,8 +111,6 @@ export const Mark = ({ size = 28 }: { size?: number }) => (
 export function UpdateSheet({ u, rel }: { u: Update; rel: Rel }) {
   const [more, setMore] = useState(false);
   const lines = news(rel.notes);
-  const { part, failure, go } = u;
-  const pct = part === null ? 0 : Math.round(part * 100);
   return (
     <Sheet label="Update available" onClose={u.dismiss}>
       {(close) => (
@@ -139,20 +119,7 @@ export function UpdateSheet({ u, rel }: { u: Update; rel: Rel }) {
           <h2 className="ph-sheet-title">Update available</h2>
           <p>Version {rel.version} is ready.</p>
           {more && <ul className="ph-news">{lines.map((l) => <li key={l}>{l}</li>)}</ul>}
-          {IOS ? (
-            <a className="ph-btn ph-btn-primary ph-up-go" href={rel.page}>Open the release page</a>
-          ) : (
-            <>
-              {failure && <p className="ph-up-alert" role="alert">{failure.reason ? `Download failed: ${failure.reason}.` : 'Download failed.'}</p>}
-              <button type="button" className={`ph-btn ph-btn-primary ph-up-go${part !== null ? ' is-loading' : ''}`} disabled={part !== null} onClick={go}>
-                {part !== null && <i style={{ transform: `scaleX(${part})` }} />}
-                <span>{part !== null ? `Downloading ${pct}%` : failure ? 'Try again' : 'Update now'}</span>
-              </button>
-              {/* not inside the button: Android reads a button that holds a live region as one without a name */}
-              <p className="ph-sr" role="status">{part !== null ? 'Downloading' : ''}</p>
-              {failure && <a className="ph-up-link" href={rel.page}>Open the release page</a>}
-            </>
-          )}
+          <a className="ph-btn ph-btn-primary ph-up-go" href={rel.url}>{IOS ? 'Open the release page' : 'Update now'}</a>
           <div className="ph-up-foot">
             <button type="button" className="ph-btn" onClick={close}>Later</button>
             {lines.length > 0 && <button type="button" className="ph-btn" aria-expanded={more} onClick={() => setMore(!more)}>What&apos;s new</button>}

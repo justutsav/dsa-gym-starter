@@ -49,9 +49,6 @@ export interface ContestAlarms {
   set(prefs: Prefs): Promise<AlarmState>;
   allowNotify(): Promise<AlarmState>;
   allowFullScreen(): Promise<AlarmState>;
-  /** Android: downloads the release's .apk inside the app and opens Android's installer. Rejects with the reason. */
-  install(o: { url: string }): Promise<void>;
-  addListener(event: 'install', f: (p: { part: number }) => void): Promise<{ remove(): Promise<void> }>; // 0 to 1
 }
 
 export const keyOf = (c: PhoneContest) => `${c.platform}:${c.id}`;

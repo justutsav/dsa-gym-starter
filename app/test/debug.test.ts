@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { debugEval, debugFrame, debugPause, debugStart, debugStep, debugStop, parseMi } from '../shared/debug';
 import { compile } from '../shared/judge';
+import { lcProgram } from '../shared/leetcode';
 
 after(debugStop);
 
@@ -172,4 +173,17 @@ test('Java: Pause stops an endless loop, Resume goes on', async () => {
   st = await running;
   assert.equal(st.reason, 'pause');
   debugStop();
+});
+
+test('Java: a breakpoint in a LeetCode class Solution and in a class inside it', async () => {
+  const fn = { name: 'f', params: [{ name: 'a', type: 'integer[]' }], return: { type: 'integer' } };
+  const code = 'class Solution {\n    static class Box {\n        int v;\n        Box(int x) {\n            v = x;\n        }\n    }\n    public int f(int[] a) {\n        int s = 0;\n        for (int x : a) s += new Box(x).v;\n        return s;\n    }\n}\n';
+  let st = await debugStart(buildJava(lcProgram({ source: { fn } } as never, code, 'java')), '[4,5]\n', [5, 11]);
+  const at = () => [st.status, st.frames[st.frame]?.file, st.frames[st.frame]?.line];
+  assert.deepEqual(at(), ['paused', 'Main.java', 5]);
+  st = await debugStep('continue', [11]);
+  assert.deepEqual(at(), ['paused', 'Main.java', 11]);
+  assert.equal(st.vars.find((v) => v.name === 's')?.value, '9');
+  st = await debugStep('continue', []);
+  assert.equal(st.status, 'exited');
 });

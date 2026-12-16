@@ -37,7 +37,7 @@ test('a gym an older version marked set up without asking gets the screen again,
   assert.equal(reopenUnansweredSetup(), false, 'once');
 
   // answered on the screen: never asked again
-  saveSetup({ name: '', platforms: {}, agent: 'claude', agentCommand: '', openrouterModel: '' });
+  saveSetup({ name: '', language: 'cpp', platforms: {}, agent: 'claude', agentCommand: '', openrouterModel: '' });
   assert.equal(reopenUnansweredSetup(), false);
   assert.equal(loadConfig().setupDone, true);
 
@@ -94,9 +94,10 @@ test('onPath finds an executable file, not a directory or a plain file', () => {
 test('setup answers: empty handles are left out, bad ones and bad commands are refused', () => {
   const bin = path.join(GYM_DIR, 'fakebin');
   const ok = checkSetup({ name: '  Asha\n Rao ', platforms: { leetcode: ' asha_r ', codeforces: '', codechef: '   ', nope: 'x' }, agent: 'codex' }, bin);
-  assert.deepEqual(ok, { name: 'Asha Rao', platforms: { leetcode: 'asha_r' }, agent: 'codex', agentCommand: '', openrouterModel: '' });
+  assert.deepEqual(ok, { name: 'Asha Rao', language: 'cpp', platforms: { leetcode: 'asha_r' }, agent: 'codex', agentCommand: '', openrouterModel: '' });
   assert.deepEqual(checkSetup({ name: '', platforms: {}, agent: 'claude', agentCommand: 'ignored' }, bin).platforms, {}, 'every handle skipped is fine');
   assert.equal(checkSetup({ agent: 'claude' }, bin).agentCommand, '');
+  assert.equal(checkSetup({ agent: 'claude', language: 'java' }, bin).language, 'java');
   assert.throws(() => checkSetup({ agent: 'vim' }, bin), /agent/);
   assert.throws(() => checkSetup({ agent: 'claude', name: 'x'.repeat(61) }, bin), /60/);
   assert.deepEqual(checkSetup({ agent: 'claude', platforms: { codeforces: 'https://codeforces.com/profile/code_anomaly_10/', leetcode: 'leetcode.com/u/asha_r' } }, bin).platforms,
@@ -115,10 +116,13 @@ test('setup answers: empty handles are left out, bad ones and bad commands are r
 
 test('saving the answers marks the gym set up, drops unlinked handles, and the info lists installed agents', () => {
   writeJson(P.config(), { ...DEFAULT_CONFIG, platforms: { leetcode: 'old', codechef: 'gone' }, port: 4999 });
-  saveSetup({ name: 'Asha', platforms: { leetcode: 'new' }, agent: 'gemini', agentCommand: '', openrouterModel: '' });
+  saveSetup({ name: 'Asha', language: 'java', platforms: { leetcode: 'new' }, agent: 'gemini', agentCommand: '', openrouterModel: '' });
   const c = loadConfig();
   assert.deepEqual([c.setupDone, c.profile.name, c.platforms, c.agent, c.port], [true, 'Asha', { leetcode: 'new' }, 'gemini', 4999]);
   const info = setupInfo(path.join(GYM_DIR, 'fakebin'));
+  assert.equal(c.language, 'java');
+  assert.deepEqual([info.language, info.languages.map((l) => [l.id, l.installed])], ['java', [['cpp', true], ['java', true]]]);
+  assert.match(info.languages[1].install, /jdk|temurin/);
   assert.deepEqual(info.agents.map((a) => [a.id, a.installed, a.install]), [
     ['antigravity', false, 'curl -fsSL https://antigravity.google/cli/install.sh | bash'],
     ['claude', false, 'npm install -g @anthropic-ai/claude-code'],
@@ -130,6 +134,6 @@ test('saving the answers marks the gym set up, drops unlinked handles, and the i
   assert.equal(info.platforms.find((p) => p.id === 'leetcode')!.handle, 'new');
   fs.writeFileSync(path.join(GYM_DIR, 'fakebin', 'codex'), '#!/bin/sh\n', { mode: 0o755 });
   assert.equal(setupInfo(path.join(GYM_DIR, 'fakebin')).agents.find((a) => a.id === 'codex')!.installed, true);
-  assert.match(firstSessionText('Asha'), /My name is Asha\./);
-  assert.doesNotMatch(firstSessionText(''), /My name/);
+  assert.match(firstSessionText('Asha', 'java'), /My name is Asha\. I code in Java\./);
+  assert.doesNotMatch(firstSessionText('', 'cpp'), /My name/);
 });

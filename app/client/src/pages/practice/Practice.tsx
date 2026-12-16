@@ -362,13 +362,10 @@ export function Practice({ boot, problemId, visible, dataVersion, onOpened, onCh
         <section className="editor panel" aria-label="Editor">
           <div className="editor-bar">
             <FileCode aria-hidden="true" />
-            {/* LeetCode problems are judged by a generated C++ main(): C++ only there */}
-            {meta.source ? <b>main.cpp</b> : (
-              <Menu label={p.lang === 'java' ? 'Main.java' : 'main.cpp'} variant="ghost" size="sm" tip="Language: C++ and Java each keep their own file" items={[
-                { label: 'C++', icon: p.lang === 'cpp' ? Check : undefined, note: 'main.cpp', disabled: !!busy || debugging, onSelect: () => p.lang !== 'cpp' && switchLang('cpp') },
-                { label: 'Java', icon: p.lang === 'java' ? Check : undefined, note: 'Main.java', disabled: !!busy || debugging, onSelect: () => p.lang !== 'java' && switchLang('java') },
-              ]} />
-            )}
+            <Menu label={p.lang === 'java' ? 'Main.java' : 'main.cpp'} variant="ghost" size="sm" tip="Language: C++ and Java each keep their own file" items={[
+              { label: 'C++', icon: p.lang === 'cpp' ? Check : undefined, note: 'main.cpp', disabled: !!busy || debugging, onSelect: () => p.lang !== 'cpp' && switchLang('cpp') },
+              { label: 'Java', icon: p.lang === 'java' ? Check : undefined, note: 'Main.java', disabled: !!busy || debugging, onSelect: () => p.lang !== 'java' && switchLang('java') },
+            ]} />
             <span className={`saved is-${saved}`} role="status" data-tip={saved === 'error' ? 'Saving failed: it retries on the next change' : 'Saved as you type'}>
               <i className={`dot ${saved === 'saved' ? 'dot-ok' : saved === 'dirty' ? 'dot-dirty' : 'dot-off'}`} />
               {saved === 'saved' ? 'Saved' : saved === 'dirty' ? 'Unsaved' : 'Not saved'}
@@ -377,7 +374,7 @@ export function Practice({ boot, problemId, visible, dataVersion, onOpened, onCh
             <Button icon={Bug} tipKbd="Shift+F9" tip="Debug: stops at your breakpoints (click the gutter to set one), on the custom input if it has text, else on the first sample"
               busy={debug.running && !debug.state} disabled={!!busy || debugging} onClick={() => debugAction('debug')} data-action="debug">Debug</Button>
             <Button icon={Play} kbd="Ctrl+Enter" tipKbd="Ctrl+Enter" tip={meta.source ? 'Run the examples on this laptop' : 'Run on the samples'} busy={busy === 'run'} disabled={!!busy} onClick={run} data-action="run">Run</Button>
-            <Button variant={next ? undefined : 'primary'} icon={Send} kbd="Ctrl+Shift+Enter" tipKbd="Ctrl+Shift+Enter" tip={meta.source ? 'Send to LeetCode. Your cout and printf lines are switched off in what is sent: keep them' : meta.origin ? `Check against the page's samples: the verdict is ${meta.origin.site}'s` : total ? `Judge on all ${total} tests` : 'Judge on every test'} busy={busy === 'submit'} disabled={!!busy} onClick={submit} data-action="submit">Submit</Button>
+            <Button variant={next ? undefined : 'primary'} icon={Send} kbd="Ctrl+Shift+Enter" tipKbd="Ctrl+Shift+Enter" tip={meta.source ? `Send to LeetCode. Your ${p.lang === 'java' ? 'System.out' : 'cout and printf'} lines are switched off in what is sent: keep them` : meta.origin ? `Check against the page's samples: the verdict is ${meta.origin.site}'s` : total ? `Judge on all ${total} tests` : 'Judge on every test'} busy={busy === 'submit'} disabled={!!busy} onClick={submit} data-action="submit">Submit</Button>
           </div>
           <div className="editor-wrap">
             <Editor ref={editor} code={p.code} lang={p.lang} docKey={`${meta.id}:${p.lang}`} diagnostics={result?.diagnostics ?? []} onChange={onChange} onRun={run} onSubmit={submit}

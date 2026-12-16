@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { BROWSERS, browserName } from './browsers';
 import { type Contest, endsAt, liveContest, loadContests } from './contests';
 import { SiteError, getJson, why } from './outside';
-import { APP_DIR, LcFn, Meta, P, PROBLEM_ID, Source, allTopics, isoLocal, listProblems, loadConfig, loadTaxonomy, writeFileAtomic, writeJson } from './store';
+import { APP_DIR, Lang, LcFn, Meta, P, PROBLEM_ID, Source, allTopics, isoLocal, javaType, listProblems, loadConfig, loadTaxonomy, starterFile, writeJson } from './store';
 
 /** Where the window's button opens leetcode.com's sign-in page: the browser the gym reads the login from, or '' for his default one. */
 export interface SignIn { browser: string; name: string }
@@ -109,10 +109,11 @@ vector<string> lines() {
 `;
 
 /** His code (a LeetCode `class Solution`) plus a generated main() that runs it on one LeetCode-format input. */
-export function lcProgram(meta: Pick<Meta, 'source'>, code: string): string {
+export function lcProgram(meta: Pick<Meta, 'source'>, code: string, lang: Lang = 'cpp'): string {
   const why = unsupported(meta);
   if (why) fail(notBuilt(why));
   const fn = meta.source!.fn!;
+  if (lang === 'java') return javaBody(code) + LC_JAVA_DRIVER + javaDriver(fn);
   const n = fn.params.length;
   const names = fn.params.map((p) => p.name).join(', ');
   const main = [
@@ -136,6 +137,115 @@ export function lcProgram(meta: Pick<Meta, 'source'>, code: string): string {
   return ['#include <bits/stdc++.h>', 'using namespace std;', '#line 1 "gym-lib.cpp"', LIB, '#line 1 "main.cpp"', body, '#line 1 "gym-main.cpp"', ...main, ''].join('\n');
 }
 
+// ---- the same in Java ------------------------------------------------------
+
+/** What LeetCode imports for him. All on his line 1, so his line numbers stay; the judge takes it out of javac's messages. */
+export const LC_JAVA_IMPORTS = ['java.io', 'java.math', 'java.util', 'java.util.concurrent', 'java.util.function', 'java.util.regex', 'java.util.stream'].map((p) => `import ${p}.*; `).join('');
+/** Between his code and the generated class Main: the judge writes what follows to a file of its own, so an error, a stack
+ *  trace or a breakpoint in Main.java is always on his own line. */
+export const LC_JAVA_DRIVER = '\n// ---- GymMain.java ----\n';
+
+/** `public class Solution` may only stand in Solution.java: blanked, so the columns stay. */
+const javaBody = (code: string) =>
+  (code.startsWith(LC_JAVA_IMPORTS) ? '' : LC_JAVA_IMPORTS) + code.replace(/^([ \t]*)public(?=\s+(?:final\s+)?class\s+Solution\b)/m, '$1      ');
+
+/** The Java that reads one value of LeetCode's type `t` from the reader `r`. */
+function javaRead(t: string, r: string): string {
+  const list = /^list<(.+)>$/.exec(t);
+  if (list) return `${r}.list(() -> ${javaRead(list[1], r)})`;
+  if (!t.endsWith('[]')) return `${r}._${t}()`;
+  const inner = t.slice(0, -2);
+  return `(${javaType(t)}) ${r}.array(${javaType(inner).replace(/<.*>/, '')}.class, () -> ${javaRead(inner, r)})`;
+}
+
+const javaDriver = (fn: LcFn) => {
+  const n = fn.params.length;
+  const call = `new Solution().${fn.name}(${fn.params.map((_, i) => `p${i}`).join(', ')})`;
+  const needs = `gym: the input needs ${n} line${n === 1 ? '' : 's'}, one per parameter (${fn.params.map((p) => p.name).join(', ')}); it has `;
+  return String.raw`import java.io.*;
+import java.lang.reflect.Array;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.function.Supplier;
+
+@SuppressWarnings("unchecked")
+class Main {
+  static final class In {
+    final String s;
+    int i = 0;
+    In(String text) { s = text; }
+    void ws() { while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++; }
+    void bad(String what) { System.err.println("gym: expected " + what + " at character " + (i + 1) + " of the input line: " + s); System.exit(3); }
+    boolean lit(String w) { ws(); if (!s.startsWith(w, i)) return false; i += w.length(); return true; }
+    String number() { ws(); int j = i; while (i < s.length() && (Character.isDigit(s.charAt(i)) || "+-.eE".indexOf(s.charAt(i)) >= 0)) i++; if (j == i) bad("a number"); return s.substring(j, i); }
+    int _integer() { return (int) Long.parseLong(number()); }
+    long _long() { return Long.parseLong(number()); }
+    double _double() { return Double.parseDouble(number()); }
+    boolean _boolean() { if (lit("true")) return true; if (!lit("false")) bad("true or false"); return false; }
+    String _string() {
+      if (!lit("\"")) bad("a string in double quotes");
+      StringBuilder x = new StringBuilder();
+      for (; i < s.length() && s.charAt(i) != '"'; i++) {
+        char c = s.charAt(i);
+        if (c == '\\' && i + 1 < s.length()) { c = s.charAt(++i); c = c == 'n' ? '\n' : c == 't' ? '\t' : c; }
+        x.append(c);
+      }
+      if (!lit("\"")) bad("the closing quote");
+      return x.toString();
+    }
+    char _character() { String t = _string(); if (t.length() != 1) bad("one character"); return t.charAt(0); }
+    <T> List<T> list(Supplier<T> read) {
+      List<T> v = new ArrayList<>();
+      if (!lit("[")) bad("[");
+      if (lit("]")) return v;
+      do v.add(read.get()); while (lit(","));
+      if (!lit("]")) bad("]");
+      return v;
+    }
+    Object array(Class<?> of, Supplier<?> read) {
+      List<?> v = list(read);
+      Object a = Array.newInstance(of, v.size());
+      for (int k = 0; k < v.size(); k++) Array.set(a, k, v.get(k));
+      return a;
+    }
+  }
+  static void put(StringBuilder b, Object x) {
+    if (x instanceof String || x instanceof Character) {
+      b.append('"');
+      for (char c : x.toString().toCharArray()) { if (c == '"' || c == '\\') b.append('\\'); b.append(c); }
+      b.append('"');
+    } else if (x instanceof Double) b.append(String.format(Locale.ROOT, "%.5f", x));
+    else if (x instanceof Iterable) {
+      b.append('[');
+      String sep = "";
+      for (Object y : (Iterable<?>) x) { b.append(sep); put(b, y); sep = ","; }
+      b.append(']');
+    } else if (x != null && x.getClass().isArray()) {
+      b.append('[');
+      for (int k = 0; k < Array.getLength(x); k++) { if (k > 0) b.append(','); put(b, Array.get(x, k)); }
+      b.append(']');
+    } else b.append(x);
+  }
+  public static void main(String[] args) throws Exception {
+    List<String> in = new ArrayList<>();
+    BufferedReader lines = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+    for (String l; (l = lines.readLine()) != null; ) if (!l.trim().isEmpty()) in.add(l);
+` + [
+    `    if (in.size() < ${n}) { System.err.println(${JSON.stringify(needs)} + in.size()); System.exit(3); }`,
+    ...fn.params.map((p, i) => `    In r${i} = new In(in.get(${i})); ${javaType(p.type)} p${i} = ${javaRead(p.type, `r${i}`)};`),
+    ...(fn.return.type === 'void' ? [`    ${call};`, `    Object out = p${fn.output!.paramindex};`] : [`    Object out = ${call};`]),
+    '    StringBuilder b = new StringBuilder("\\n\\036LCANSWER\\036\\n");', // LC_MARK: his prints go anywhere, the answer follows it
+    '    put(b, out);',
+    '    System.out.flush();',
+    '    OutputStream to = new FileOutputStream(FileDescriptor.out); // not System.out: his code may have replaced it',
+    '    to.write(b.append(\'\\n\').toString().getBytes(StandardCharsets.UTF_8));',
+    '    System.exit(0); // a thread pool he left open must not hold the answer back',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+};
+
 export const LC_MARK = '\n\x1eLCANSWER\x1e\n';
 
 /** A driver run's stdout -> the answer (after the last marker) and his prints (before it, plus stderr). No marker: no answer. */
@@ -151,7 +261,12 @@ export function splitAnswer(stdout: string, stderr: string): { answer: string | 
  * `if (true) {} else std::cout` keeps if/else pairing (`if (a) cout << x; else y;`). The headers come first so the
  * macros never touch their declarations; #undef at the end because LeetCode appends its own main() after his code.
  */
-export function lcWrap(code: string): string {
+export function lcWrap(code: string, lang: Lang = 'cpp'): string {
+  // Java has no macros: his System.out and System.err become a stream that drops everything. GymOut is as long as System,
+  // so the columns in an error stay right.
+  if (lang === 'java') return `${javaBody(code.replace(/(?<![\w.])System(\s*\.\s*(?:out|err)\b)/g, 'GymOut$1'))}
+class GymOut { static final java.io.PrintStream out = new java.io.PrintStream(java.io.OutputStream.nullOutputStream()), err = out; }
+`;
   return [
     '#include <bits/stdc++.h>', 'using namespace std;',
     '#define cout if (true) {} else std::cout', '#define cerr if (true) {} else std::cerr', '#define printf(...) ((void)0)',
@@ -162,7 +277,10 @@ export function lcWrap(code: string): string {
 
 /** The compiler's text for a LeetCode program. GCC quotes source lines from the file on disk, which holds the hidden
  *  main() as well, so a quote would show the wrong line: they are dropped (the message and his line number stay). */
-export const lcCompileText = (stderr: string) => stderr.split('\n').filter((l) => !/^\s*\d*\s*\|/.test(l)).join('\n');
+export const lcCompileText = (stderr: string, lang: Lang = 'cpp') =>
+  lang === 'java' ? unwrapJava(stderr) : stderr.split('\n').filter((l) => !/^\s*\d*\s*\|/.test(l)).join('\n');
+/** An error text about what lcWrap sent, with his own words back in it. */
+const unwrapJava = (text: string) => text.replaceAll(LC_JAVA_IMPORTS, '').replace(/\bGymOut(?=\s*\.)/g, 'System');
 
 // ---- comparing like LeetCode -----------------------------------------------
 
@@ -239,7 +357,8 @@ const LEVEL: Record<string, number> = { Easy: 2, Medium: 3, Hard: 5 };
 /** Writes (or refreshes in place: same slug, same id) a LeetCode question as a gym problem. His workspace code is kept. */
 export function writeLeetCodeProblem(q: LcQuestion, opts: { why?: string; topic?: string } = {}) {
   if (q.isPaidOnly) fail(`LeetCode ${q.questionFrontendId} "${q.title}" is a premium problem: the gym imports free problems only`);
-  const snippet = q.codeSnippets?.find((c) => c.langSlug === 'cpp')?.code;
+  const snippetOf = (lang: Lang) => q.codeSnippets?.find((c) => c.langSlug === lang)?.code;
+  const snippet = snippetOf('cpp');
   if (!q.content || !snippet) fail(`LeetCode ${q.questionFrontendId} has no C++ version`);
   const fn = JSON.parse(q.metaData) as LcFn;
   const s = shapeStatement(q.content!);
@@ -280,8 +399,8 @@ export function writeLeetCodeProblem(q: LcQuestion, opts: { why?: string; topic?
     fs.writeFileSync(path.join(tests, `sample-${i + 1}.out`), s.outputs[i] + '\n');
   }
   fs.writeFileSync(path.join(dir, 'problem.md'), s.markdown);
+  for (const lang of ['cpp', 'java'] as const) if (snippetOf(lang)) fs.writeFileSync(starterFile(id, lang), snippetOf(lang) + '\n');
   writeJson(path.join(dir, 'meta.json'), meta); // last: the problem shows up only once its files are there
-  if (!fs.existsSync(P.workspace(id))) writeFileAtomic(P.workspace(id), snippet + '\n');
   return { id, refreshed: !!old, unsupported: unsupported(meta) };
 }
 
@@ -416,7 +535,7 @@ export async function liveContestOf(slug: string, now = Date.now(), contests: Co
 }
 
 /** Sends `path` with his login, then polls LeetCode's check endpoint until the verdict is in. */
-async function judgeOnLeetCode(source: Source, endpoint: 'interpret_solution' | 'submit', body: Record<string, unknown>) {
+async function judgeOnLeetCode(source: Source, lang: Lang, endpoint: 'interpret_solution' | 'submit', body: Record<string, unknown>) {
   if (!source.questionId) fail('This problem was imported before LeetCode Run existed: run `gym add-leetcode ' + source.slug + '` again.');
   const contest = await liveContestOf(source.slug);
   if (contest) fail(`${contest} is live and this may be one of its problems: the gym sends no code to LeetCode for it until the contest ends. Submit it on leetcode.com yourself.`);
@@ -425,7 +544,7 @@ async function judgeOnLeetCode(source: Source, endpoint: 'interpret_solution' | 
     cookie: `LEETCODE_SESSION=${c.LEETCODE_SESSION}; csrftoken=${c.csrftoken}`, 'x-csrftoken': c.csrftoken,
     referer: `https://leetcode.com/problems/${source.slug}/`, origin: 'https://leetcode.com',
   };
-  const start = await http('POST', `https://leetcode.com/problems/${source.slug}/${endpoint}/`, h, { lang: 'cpp', question_id: source.questionId, ...body });
+  const start = await http('POST', `https://leetcode.com/problems/${source.slug}/${endpoint}/`, h, { lang, question_id: source.questionId, ...body });
   const id = start?.interpret_id ?? start?.submission_id;
   if (!id) fail(`LeetCode: it did not take the code${start?.error ? ` ("${String(start.error).slice(0, 200)}")` : ''}\nTry again in a minute.`);
   const r = await waitForVerdict(() => ask('GET', `https://leetcode.com/submissions/detail/${id}/check/`, h));
@@ -450,13 +569,13 @@ export async function waitForVerdict(check: () => Promise<any>, pause = 1000): P
 }
 
 /** LeetCode's Run on one custom input: its own expected answer, and what his code printed there. */
-export async function lcRun(source: Source, code: string, input: string) {
-  const r = await judgeOnLeetCode(source, 'interpret_solution', { typed_code: lcWrap(code), data_input: input.trim() });
+export async function lcRun(source: Source, code: string, input: string, lang: Lang = 'cpp') {
+  const r = await judgeOnLeetCode(source, lang, 'interpret_solution', { typed_code: lcWrap(code, lang), data_input: input.trim() });
   return {
     expected: (r.expected_code_answer ?? []).filter((x: string) => x !== '').join('\n'),
     got: (r.code_answer ?? []).filter((x: string) => x !== '').join('\n'),
     status: String(r.status_msg ?? ''),
-    error: String(r.full_compile_error || r.compile_error || r.full_runtime_error || r.runtime_error || ''),
+    error: unwrapJava(String(r.full_compile_error || r.compile_error || r.full_runtime_error || r.runtime_error || '')),
   };
 }
 
@@ -469,11 +588,11 @@ export interface LcVerdict {
 }
 
 /** LeetCode's Submit. Status codes from its check endpoint: 10 AC, 11 WA, 12 MLE, 13 OLE, 14 TLE, 15 RE, 20 CE. */
-export async function lcSubmit(source: Source, code: string): Promise<LcVerdict> {
+export async function lcSubmit(source: Source, code: string, lang: Lang = 'cpp'): Promise<LcVerdict> {
   // his call (2026-12-14): during a contest, code sent from outside LeetCode's editor can be flagged as a violation
   const live = liveContest('leetcode');
   if (live) fail(`Submit to LeetCode is off while "${live.name}" runs (until ${new Date(endsAt(live)).toTimeString().slice(0, 5)}): during a contest, code sent from outside LeetCode's editor can be flagged. Submit after it ends, or on leetcode.com.`);
-  const r = await judgeOnLeetCode(source, 'submit', { typed_code: lcWrap(code) });
+  const r = await judgeOnLeetCode(source, lang, 'submit', { typed_code: lcWrap(code, lang) });
   const map: Record<number, [LcVerdict['verdict'], string?]> = { 10: ['AC'], 11: ['WA'], 12: ['RE', 'memory limit exceeded'], 13: ['RE', 'output limit exceeded'], 14: ['TLE'], 15: ['RE'], 20: ['CE'] };
   const v = map[r.status_code];
   if (!v) fail(`LeetCode: it could not judge the code ("${r.status_msg ?? 'unknown'}")\nTry Submit again.`);
@@ -483,6 +602,6 @@ export async function lcSubmit(source: Source, code: string): Promise<LcVerdict>
     verdict: v[0], detail: v[1], id: r.id, status: String(r.status_msg), passed: Number(r.total_correct) || 0, total: Number(r.total_testcases) || 0,
     runtime: str(r.status_runtime), runtimePercentile: num(r.runtime_percentile), memory: str(r.status_memory), memoryPercentile: num(r.memory_percentile),
     input: str(r.last_testcase), expected: str(r.expected_output), output: str(r.code_output), stdout: str(r.std_output),
-    error: str(r.full_compile_error || r.compile_error || r.full_runtime_error || r.runtime_error),
+    error: str(unwrapJava(String(r.full_compile_error || r.compile_error || r.full_runtime_error || r.runtime_error || ''))),
   };
 }

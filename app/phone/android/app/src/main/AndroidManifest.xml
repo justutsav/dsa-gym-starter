@@ -76,6 +76,5 @@
     <!-- a job that waits for a network needs it from Android 14 on -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- the update: Android's installer still asks him before anything changes -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- never REQUEST_INSTALL_PACKAGES: with it Play Protect blocked v0.1.7 as a harmful app (2026-12-16) -->
 </manifest>

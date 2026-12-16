@@ -138,6 +138,7 @@ export interface Config {
   platforms: Record<string, string>; // his handle on each outside platform (shared/outside.ts); one with no handle is not read
   setupDone: boolean; // the first-run screen has been answered (shared/setup.ts)
   profile: { name: string };
+  language: Lang; // what he codes in (the first-run screen): a problem with no code of his yet opens in it
   agent: AgentId; // which CLI runs in the coach dock (shared/agent.ts)
   agentCommand: string; // agent 'other': a command line, split into argv and run without a shell
   openrouterModel: string; // with an OpenRouter key (shared/openrouter.ts): the model slug, '' = the agent's default
@@ -173,6 +174,7 @@ export const DEFAULT_CONFIG: Config = {
   platforms: {},
   setupDone: false,
   profile: { name: '' },
+  language: 'cpp',
   agent: 'claude', // what a config.json from before this setting means; a new gym starts on NEW_GYM_AGENT
   agentCommand: '',
   openrouterModel: '',
@@ -352,17 +354,38 @@ public class Main {
 }
 `;
 
+const JAVA_SCALAR: Record<string, string> = { integer: 'int', long: 'long', double: 'double', boolean: 'boolean', string: 'String', character: 'char' };
+const JAVA_BOX: Record<string, string> = { int: 'Integer', long: 'Long', double: 'Double', boolean: 'Boolean', char: 'Character' };
+/** LeetCode's type name -> Java type. A class of LeetCode's own (TreeNode) keeps its name. */
+export function javaType(t: string): string {
+  if (t.endsWith('[]')) return `${javaType(t.slice(0, -2))}[]`;
+  const list = /^list<(.+)>$/.exec(t);
+  if (!list) return JAVA_SCALAR[t] ?? t;
+  const inner = javaType(list[1]);
+  return `List<${JAVA_BOX[inner] ?? inner}>`;
+}
+
+/** LeetCode's Java template, rebuilt from the function's details: problems imported before their starters were kept have none. */
+function javaStarter({ fn, slug }: Source): string {
+  if (!fn || fn.classname || fn.systemdesign) return `// LeetCode's Java template is not here yet: ask the coach to run  gym add-leetcode ${slug}\nclass ${fn?.classname ?? 'Solution'} {\n\n}\n`;
+  return `class Solution {\n    public ${javaType(fn.return.type)} ${fn.name}(${fn.params.map((p) => `${javaType(p.type)} ${p.name}`).join(', ')}) {\n\n    }\n}\n`;
+}
+
+/** A LeetCode problem's own template, kept beside its statement until he types (shared/leetcode.ts writes it). */
+export const starterFile = (id: string, lang: Lang) => path.join(P.problem(id), `starter.${lang}`);
+
 const mtime = (f: string) => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? -1;
 
-/** The language he last saved code in for this problem (C++ when he has none). */
+/** The language he last saved code in for this problem; with no code yet, the one he said he codes in. */
 export function codeLang(id: string): Lang {
-  return mtime(P.workspace(id, 'java')) > mtime(P.workspace(id, 'cpp')) ? 'java' : 'cpp';
+  const cpp = mtime(P.workspace(id, 'cpp')), java = mtime(P.workspace(id, 'java'));
+  if (cpp === java) return asLang(loadConfig().language);
+  return java > cpp ? 'java' : 'cpp';
 }
 
 export function readCode(id: string, lang: Lang = codeLang(id)): string {
-  try {
-    return fs.readFileSync(P.workspace(id, lang), 'utf8');
-  } catch {
-    return lang === 'java' ? JAVA_STARTER_CODE : STARTER_CODE;
-  }
+  for (const f of [P.workspace(id, lang), starterFile(id, lang)]) if (fs.existsSync(f)) return fs.readFileSync(f, 'utf8');
+  if (lang === 'cpp') return STARTER_CODE;
+  const { source } = loadMeta(id);
+  return source ? javaStarter(source) : JAVA_STARTER_CODE;
 }

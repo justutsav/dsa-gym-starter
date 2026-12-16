@@ -33,7 +33,6 @@ Before you write anything, ask: does LeetCode have a free problem of this type, 
 
 Write your own (steps 2 to 4) only when:
 
-- he codes in Java: a LeetCode problem runs in C++ only here;
 - LeetCode has no free problem of this type at his level (a pattern to print, plain input and output, one STL tool on its own), or he has them all;
 - a mistake he keeps making needs hidden tests aimed at it, and he has already solved a LeetCode problem on this idea;
 - he asks for one of yours, or `gym add-leetcode` fails because LeetCode cannot be reached.

@@ -8,8 +8,8 @@ import { before, test } from 'node:test';
 import { initGym } from '../launcher/init';
 import { runSamples } from '../shared/actions';
 import { compile, runBinary, runOneTest } from '../shared/judge';
-import { LcQuestion, cppType, importLeetCode, lcMatch, liveContestOf, lcProgram, lcWrap, splitAnswer, unsupported, writeLeetCodeProblem } from '../shared/leetcode';
-import { LcFn, Meta, P, listTests, loadMeta } from '../shared/store';
+import { LcQuestion, cppType, importLeetCode, lcCompileText, lcMatch, liveContestOf, lcProgram, lcWrap, splitAnswer, unsupported, writeLeetCodeProblem } from '../shared/leetcode';
+import { LcFn, Meta, P, codeLang, javaType, listTests, loadConfig, loadMeta, readCode, starterFile, writeJson } from '../shared/store';
 
 before(() => {
   initGym();
@@ -162,6 +162,72 @@ test('wrapper sent to LeetCode: prints off, if/else pairing, std::cout, endl, lo
   assert.equal(bad.diagnostics.find((d) => d.severity === 'error')?.line, 4);
 });
 
+// ---- Java ----
+
+async function judgeJava(m: Meta, code: string, input: string, expected: string) {
+  const c = compile(lcProgram(m, code, 'java'), 'release', 'java');
+  assert.ok(c.ok, c.stderr);
+  assert.equal(c.stderr, '', 'the generated parts compile with no warning under -Xlint:all');
+  return runOneTest(c.bin, input, expected, m, 'sample-1', true);
+}
+const java = (method: string) => `class Solution {\n    ${method}\n}\n`;
+
+test('Java: every type in and out, as LeetCode writes it', async () => {
+  const same = async (type: string, value: string, jt: string) => {
+    assert.equal(javaType(type), jt);
+    const r = await judgeJava(meta(fn('f', [['x', type]], type)), java(`public ${jt} f(${jt} x) { return x; }`), `${value}\n`, `${value}\n`);
+    assert.deepEqual([type, r.status, r.got], [type, 'pass', `${value}\n`], r.prints);
+  };
+  await same('integer', '-7', 'int');
+  await same('long', '9000000000', 'long');
+  await same('double', '2.50000', 'double');
+  await same('boolean', 'true', 'boolean');
+  await same('string', String.raw`"a \"q\" \\ é"`, 'String');
+  await same('character', '"x"', 'char');
+  await same('integer[][]', '[[1,2],[],[3]]', 'int[][]');
+  await same('character[][]', '[["1","0"],["0","1"]]', 'char[][]');
+  await same('string[]', '["a","",""]', 'String[]');
+  await same('list<string>', '["x","y"]', 'List<String>');
+  await same('list<list<integer>>', '[[],[1],[1,2]]', 'List<List<Integer>>');
+  await same('list<integer>[]', '[[1],[2,3]]', 'List<Integer>[]');
+});
+
+test('Java: subsets in any order, a void function, `public class Solution` with his own import and class', async () => {
+  const subsets = java('public List<List<Integer>> subsets(int[] nums) { List<List<Integer>> out = new ArrayList<>(); for (int m = (1 << nums.length) - 1; m >= 0; m--) { List<Integer> s = new ArrayList<>(); for (int i = 0; i < nums.length; i++) if ((m >> i & 1) == 1) s.add(nums[i]); out.add(s); } return out; }');
+  assert.equal((await judgeJava(meta(fn('subsets', [['nums', 'integer[]']], 'list<list<integer>>'), true), subsets, '[1,2]\n', '[[],[1],[2],[1,2]]\n')).status, 'pass');
+  const zeroes = 'import java.util.*;\n\npublic class Solution {\n    public void moveZeroes(int[] nums) { int k = 0; for (int x : nums) if (x != 0) nums[k++] = x; while (k < nums.length) nums[k++] = 0; }\n}\nclass Reader {}\n';
+  assert.equal((await judgeJava(meta(fn('moveZeroes', [['nums', 'integer[]']], 'void', 0)), zeroes, '[0,1,0,3]\n', '[1,3,0,0]\n')).got, '[1,3,0,0]\n');
+});
+
+test('Java: his prints stay apart, a crash and a compile error name his own line, a bad input is said plainly', async () => {
+  const m = meta(fn('f', [['a', 'integer[]']], 'integer'));
+  const ok = await judgeJava(m, java('public int f(int[] a) { System.out.print("hello"); System.err.println("e"); return a[0]; }'), '[5]\n', '5\n');
+  assert.deepEqual([ok.status, ok.got, ok.prints], ['pass', '5\n', 'hello\ne\n']);
+  const re = await judgeJava(m, java('public int f(int[] a) {\n        System.out.print("at");\n        return a[9];\n    }'), '[5]\n', '5\n');
+  assert.equal(re.status, 're');
+  assert.match(re.prints!, /^at[\s\S]*ArrayIndexOutOfBounds[\s\S]*Solution\.f\(Main\.java:4\)/);
+  const ce = compile(lcProgram(m, java('public int f(int[] a) {\n        return "x";\n    }'), 'java'), 'release', 'java');
+  assert.deepEqual([ce.ok, ce.diagnostics.map((d) => [d.line, d.col])], [false, [[3, 16]]]);
+  const first = compile(lcProgram(m, 'class Solution { int f(int[] a) { return "x"; } }', 'java'), 'release', 'java');
+  assert.deepEqual(first.diagnostics.map((d) => [d.line, d.col]), [[1, 42]]);
+  assert.doesNotMatch(first.stderr, /import java/);
+  const bad = await judgeJava(m, java('public int f(int[] a) { return 0; }'), '5\n', '0\n');
+  assert.match(bad.prints!, /gym: expected \[ at character 1 of the input line: 5/);
+});
+
+test('Java sent to LeetCode: prints off, everything else of System kept, his words back in an error', () => {
+  const m = meta(fn('f', [['a', 'integer']], 'integer'));
+  const sent = lcWrap(java('public int f(int a) { System.out.println("debug"); if (a > 0) System.err.print(1); else System . out.print(2); long t = System.nanoTime(); return t > 0 ? a : 0; }'), 'java');
+  assert.doesNotMatch(sent, /System\s*\.\s*(out|err)/);
+  assert.match(sent, /System\.nanoTime/);
+  return judgeJava(m, sent, '3\n', '3\n').then((r) => {
+    assert.deepEqual([r.status, r.prints], ['pass', '']);
+    const ce = compile(lcProgram(m, lcWrap(java('public int f(int a) { System.out.println(b); return a; }'), 'java'), 'java'), 'release', 'java');
+    assert.equal(ce.ok, false);
+    assert.match(lcCompileText(ce.stderr, 'java'), /Main\.java:2: error: cannot find symbol\n.*System\.out\.println\(b\)/);
+  });
+});
+
 test('types Run on this laptop does not build: trees, linked lists, graphs, class design', () => {
   assert.equal(cppType('list<list<integer>>'), 'vector<vector<int>>');
   assert.equal(cppType('long[]'), 'vector<long long>');
@@ -213,7 +279,8 @@ const CONTENT = `<p>Return the indices of the two numbers in <code>nums</code>&n
 const Q: LcQuestion = {
   questionId: '1', questionFrontendId: '1', title: 'Two Sum', titleSlug: 'two-sum', difficulty: 'Easy', content: CONTENT, isPaidOnly: false,
   topicTags: [{ slug: 'array' }, { slug: 'hash-table' }],
-  codeSnippets: [{ langSlug: 'cpp', code: 'class Solution {\npublic:\n    vector<int> twoSum(vector<int>& nums, int target) {\n        \n    }\n};' }],
+  codeSnippets: [{ langSlug: 'cpp', code: 'class Solution {\npublic:\n    vector<int> twoSum(vector<int>& nums, int target) {\n        \n    }\n};' },
+    { langSlug: 'java', code: "class Solution {\n    public int[] twoSum(int[] nums, int target) { // LeetCode's own\n        \n    }\n}" }],
   metaData: JSON.stringify(fn('twoSum', [['nums', 'integer[]'], ['target', 'integer']], 'integer[]')),
   exampleTestcaseList: ['[2,7,11,15]\n9', '[3,2,4]\n6'],
 };
@@ -240,7 +307,15 @@ test('import: shaping, tests, template, refresh in place, premium refused', asyn
   assert.deepEqual(tests.map((t) => t.name), ['sample-1', 'sample-2']);
   assert.equal(fs.readFileSync(tests[0].inFile, 'utf8'), '[2,7,11,15]\n9\n');
   assert.equal(fs.readFileSync(tests[1].outFile, 'utf8'), '[1,2]\n');
-  assert.match(fs.readFileSync(P.workspace(r.id), 'utf8'), /vector<int> twoSum/);
+  // both templates wait beside the statement; his workspace is empty until he types, so the problem opens in his language
+  assert.equal(fs.existsSync(P.workspace(r.id)), false);
+  assert.match(readCode(r.id), /vector<int> twoSum/);
+  writeJson(P.config(), { ...loadConfig(), language: 'java' });
+  assert.equal(codeLang(r.id), 'java');
+  assert.match(readCode(r.id), /public int\[\] twoSum\(int\[\] nums, int target\) \{ \/\/ LeetCode's own/);
+  fs.rmSync(starterFile(r.id, 'java')); // imported before the starters were kept: rebuilt from the function's details
+  assert.match(readCode(r.id), /^class Solution \{\n {4}public int\[\] twoSum\(int\[\] nums, int target\) \{/);
+  writeJson(P.config(), { ...loadConfig(), language: 'cpp' });
 
   // Run judges the examples on this laptop
   const solved = 'class Solution {\npublic:\n    vector<int> twoSum(vector<int>& nums, int target) {\n        unordered_map<int, int> at;\n        for (int i = 0; i < (int)nums.size(); i++) {\n            if (at.count(target - nums[i])) return {i, at[target - nums[i]]};\n            at[nums[i]] = i;\n        }\n        return {};\n    }\n};\n';

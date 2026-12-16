@@ -36,7 +36,6 @@ function made(): AlarmState {
 }
 
 let s: AlarmState | null = null;
-const listeners = new Set<(p: { part: number }) => void>();
 const now = () => (s ??= made());
 
 function set(prefs: Prefs) {
@@ -57,15 +56,4 @@ export const web: ContestAlarms = {
   },
   allowNotify: async () => (s = { ...now(), perms: { ...now().perms, notify: true }, ...(now().ios && { ios: { ...now().ios!, notes: true } }) }, now()),
   allowFullScreen: async () => (s = { ...now(), perms: { ...now().perms, fullScreen: true } }, now()),
-  // the real install asks Android's installer; here the download is only pretended, in two steps
-  install: ({ url }) => new Promise<void>((resolve, reject) => {
-    const k = url.includes('slow') ? 10 : 1; // 'slow' in the url: a download that is still running when the sheet is reopened
-    if (url.includes('fail')) return setTimeout(() => reject(new Error('no internet')), 300);
-    setTimeout(() => listeners.forEach((f) => f({ part: 0.4 })), 100 * k);
-    setTimeout(() => { listeners.forEach((f) => f({ part: 1 })); resolve(); }, 400 * k);
-  }),
-  addListener: async (_event, f) => {
-    listeners.add(f);
-    return { remove: async () => { listeners.delete(f); } };
-  },
 };

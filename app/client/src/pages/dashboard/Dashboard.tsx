@@ -14,6 +14,7 @@ import { addDays, ago, lowerFirst, dm, localDay, plural, Ring, type Stats, type 
 import { LevelMatrix, MistakesMatrix } from './Matrices';
 import { ProgressMap } from './ProgressMap';
 import { ScoreSheet } from './ScoreSheet';
+import { SolvedLinks } from './SolvedLinks';
 
 type CoachState = { available: boolean; pending?: string[]; reason?: string };
 
@@ -194,6 +195,7 @@ export function Dashboard({ dataVersion, current, plan }: { dataVersion: number;
         <LevelMatrix stats={stats} />
         <MistakesMatrix stats={stats} />
       </div>
+      <SolvedLinks stats={stats} today={today} />
       <ScoreSheet stats={stats} onOpen={open} />
     </div>
   );

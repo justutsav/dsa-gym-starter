@@ -1,6 +1,6 @@
 {
   "name": "dsa-gym",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "description": "Local DSA practice app: editor, judge, coach pane, dashboard",
   "repository": "github:justutsav/dsa-gym-starter",

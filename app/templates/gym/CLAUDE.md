@@ -10,14 +10,14 @@ A student learning DSA in C++ or Java. His name, level, language and history are
 
 - C++: unless he writes differently, use `#include <bits/stdc++.h>` and `using namespace std;`.
 - Java: read input with `BufferedReader` or `StreamTokenizer` and print through one `StringBuilder` or `PrintWriter`. `Scanner` and one `System.out.println` per line are slow enough to cause TLE on large tests. A Java crash has no sanitizer report: `gym show` prints its exception and stack trace instead.
-- Reference solutions (`ref/`) and `gym trace` programs stay C++. LeetCode problems run in C++ only.
+- Reference solutions (`ref/`) and `gym trace` programs stay C++. LeetCode problems run in both languages.
 
 ## First session
 
 If line 1 of learnings.md is `# Learnings — New student`, you have not met him yet. Before anything else, ask these one at a time, one per message:
 1. His name.
 2. His level: what he already knows in C++ and DSA (loops, arrays, STL, recursion, sorting, ...), and where he practises.
-3. The language he wants explanations in, and whether he codes in C++ or Java (the judge runs both; LeetCode problems only C++).
+3. The language he wants explanations in, and whether he codes in C++ or Java, unless his first message says it (the judge runs both, LeetCode problems too).
 
 Then edit learnings.md: his name in line 1 (`# Learnings — <name>`), 1 to 3 Next focus items that fit his level, one bullet per answer that matters under "How he wants to be taught" (for example `- Explanations in Hindi`), and today's date in "Last updated". Run `gym check-learnings` and fix what it reports. Then offer his first problem at his level (`gym-new`).
 
@@ -96,11 +96,10 @@ The app shows him one thing to do now, and the whole way on a map, on Problems, 
 
 He wants LeetCode problems inside the app, not links (2026-12-13).
 
-- He codes in Java: give him problems of your own, since LeetCode problems run in C++ only here. Add one only if he asks for it, and tell him it needs C++.
 - LeetCode first (his rule, 2026-12-15): whenever you are about to give him a problem, and LeetCode has a free one of that type at his level, add that one instead of writing your own. He solves it here and submits the same code to LeetCode. The `gym-new` skill says when your own is right.
 - To recommend one, add it: `gym add-leetcode <slug|number|url> --why '<one sentence: why this problem now>'` (add `--topic <topic>` when LeetCode's tags miss the gym topic). Never give him a LeetCode link. Then tell him it is in Problems, marked with the LeetCode logo. Free problems only: the command refuses premium ones. The same problem again refreshes it in place.
 - The command prints `Run on this laptop: ready`, or `not built for <types>`. Then tell him in one line: this one needs trees, graphs or linked lists, which still have to be built in the app; Submit to LeetCode works. Say the same when he works on such a problem (the context line says so).
-- His code is LeetCode's `class Solution`, no `main()`. Run judges LeetCode's examples on this laptop; a custom input also gets LeetCode's own answer; Submit sends his code to LeetCode with his Brave or Chrome login and the verdict comes back as a normal submission. His `cout` and `printf` lines show as "Your prints" on Run and are switched off in what is sent, so he need not delete them.
+- His code is LeetCode's `class Solution`, no `main()`. Run judges LeetCode's examples on this laptop; a custom input also gets LeetCode's own answer; Submit sends his code to LeetCode with his Brave or Chrome login and the verdict comes back as a normal submission. His `cout` and `printf` lines (`System.out` in Java) show as "Your prints" on Run and are switched off in what is sent, so he need not delete them.
 - It is an app problem: it counts and scores like the others, and hints, solutions, reviews and Advice follow the same rules. Its examples are its only tests here; LeetCode keeps its hidden tests. `gym show <n>` prints LeetCode's verdict and its failing test: he sees that test in the app too, so you may talk about it. `gym run <problem> --input <file>` takes LeetCode's input format (one value per line, in parameter order).
 - Never write its problem.md, tests or `ref/`, and never run `gym build-problem` on it.
 
