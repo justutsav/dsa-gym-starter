@@ -28,8 +28,7 @@ export interface PlatformData {
   /** `ac` is whole from this day on; null: on every day. Before it, a day's accepted are only the ones a short list
    *  happened to hold: at least that many, never a known count. */
   acFrom: string | null;
-  /** The problem page of an accepted submission: its id -> page and local day (LeetCode's `ac` days are UTC days).
-   *  Codeforces, LeetCode and SmartInterviews (shared/solved.ts knows the rest); missing in a file from before 2026-12-16. */
+  /** SmartInterviews only: the problem page of an accepted submission, by its id in `ac`. None for those read before 2026-12-16. */
   links?: Links;
 }
 type Links = Record<string, { url: string; day: string }>;
@@ -68,15 +67,11 @@ function cutOf(times: number[], limit: number, day: (ms: number) => string, any:
 /** Codeforces `user.status`: every submission, with its time and verdict. */
 export function parseCodeforces(json: any): Pull {
   if (json?.status !== 'OK' || !Array.isArray(json.result)) throw new Error(json?.comment || 'unexpected answer');
-  const pull: Pull & { links: Links } = { days: {}, ac: {}, links: {} };
+  const pull: Pull = { days: {}, ac: {} };
   for (const s of json.result) {
     const day = localDay(new Date(s.creationTimeSeconds * 1000));
     pull.days[day] = (pull.days[day] ?? 0) + 1;
-    if (s.verdict !== 'OK') continue;
-    pull.ac[s.id] = day;
-    const { contestId, index } = s.problem ?? {};
-    // ids from 100000 up are gym contests, which the problem set does not have
-    if (contestId && index) pull.links[s.id] = { day, url: `https://codeforces.com/${contestId < 100000 ? `problemset/problem/${contestId}/${index}` : `gym/${contestId}/problem/${index}`}` };
+    if (s.verdict === 'OK') pull.ac[s.id] = day;
   }
   return pull;
 }
@@ -85,14 +80,10 @@ export function parseCodeforces(json: any): Pull {
  *  newest submissions with their verdicts (the public list stops at 20; its list of accepted ones leaves out a
  *  repeat of the same problem, so it is not used). Its days are UTC days, so the accepted ones are filed the same
  *  way: a solve before 05:30 IST lands on the day before. */
-export function parseLeetCode(calendars: string[], recent: { id: string; titleSlug: string; timestamp: string; statusDisplay: string }[] | null): Pull {
-  const pull: Pull & { links: Links } = { days: {}, ac: {}, links: {} };
+export function parseLeetCode(calendars: string[], recent: { id: string; timestamp: string; statusDisplay: string }[] | null): Pull {
+  const pull: Pull = { days: {}, ac: {} };
   for (const c of calendars) for (const [sec, n] of Object.entries(JSON.parse(c) as Record<string, number>)) pull.days[utcDay(+sec)] = n;
-  for (const s of recent ?? []) {
-    if (s.statusDisplay !== 'Accepted') continue;
-    pull.ac[s.id] = utcDay(+s.timestamp);
-    pull.links[s.id] = { day: localDay(new Date(+s.timestamp * 1000)), url: `https://leetcode.com/problems/${s.titleSlug}/` };
-  }
+  for (const s of recent ?? []) if (s.statusDisplay === 'Accepted') pull.ac[s.id] = utcDay(+s.timestamp);
   const cut = cutOf((recent ?? []).map((s) => +s.timestamp * 1000), LC_LIST, (ms) => utcDay(ms / 1000), Object.keys(pull.days).length > 0);
   if (cut) pull.cut = cut;
   return pull;
@@ -223,7 +214,7 @@ export function lcMaintenance(now = Date.now()): Maintenance | null {
   return m && now >= start - 10 * 60000 && now < start + m.minutes * 60000 + 2 * 3600000 ? m : null;
 }
 
-const LC_QUERY = `query($u:String!,$y:Int){matchedUser(username:$u){userCalendar(year:$y){activeYears submissionCalendar}} recentSubmissionList(username:$u,limit:${LC_LIST}){id titleSlug timestamp statusDisplay}}`;
+const LC_QUERY = `query($u:String!,$y:Int){matchedUser(username:$u){userCalendar(year:$y){activeYears submissionCalendar}} recentSubmissionList(username:$u,limit:${LC_LIST}){id timestamp statusDisplay}}`;
 
 const FETCH: Pullers = {
   async codeforces(h) {

@@ -15,14 +15,10 @@ test('codeforces: every submission is counted on its local day, verdict OK is ac
   const r = parseCodeforces({
     status: 'OK',
     result: [
-      { id: 11, creationTimeSeconds: noon(2026, 12, 11), verdict: 'OK', problem: { contestId: 4, index: 'A' } },
+      { id: 11, creationTimeSeconds: noon(2026, 12, 11), verdict: 'OK' },
       { id: 10, creationTimeSeconds: noon(2026, 12, 11) - 600, verdict: 'WRONG_ANSWER' },
-      { id: 9, creationTimeSeconds: noon(2026, 12, 9), verdict: 'OK', problem: { contestId: 100001, index: 'B' } },
+      { id: 9, creationTimeSeconds: noon(2026, 12, 9), verdict: 'OK' },
     ],
-  });
-  assert.deepEqual(r.links, {
-    11: { day: '2026-12-11', url: 'https://codeforces.com/problemset/problem/4/A' },
-    9: { day: '2026-12-09', url: 'https://codeforces.com/gym/100001/problem/B' },
   });
   assert.deepEqual(r.days, { '2026-12-11': 2, '2026-12-09': 1 });
   assert.deepEqual(r.ac, { 11: '2026-12-11', 9: '2026-12-09' });
@@ -33,17 +29,16 @@ test('leetcode: the calendar is filed under UTC days, and so are the accepted on
   const r = parseLeetCode(
     ['{"1768348800": 2, "1768780800": 8}', '{"1735689600": 3}'], // 14 and 19 Jan 2026, 1 Jan 2025, each at 00:00 UTC
     [ // 19 Jan 23:59:59 UTC, 14 Jan 01:00 UTC, 14 Jan 00:50 UTC
-      { id: '2066248000', titleSlug: 'two-sum', timestamp: '1768867199', statusDisplay: 'Accepted' },
-      { id: '2066248494', titleSlug: 'powx-n', timestamp: '1768352400', statusDisplay: 'Accepted' },
-      { id: '2066248111', titleSlug: 'subsets', timestamp: '1768351800', statusDisplay: 'Wrong Answer' },
+      { id: '2066248000', timestamp: '1768867199', statusDisplay: 'Accepted' },
+      { id: '2066248494', timestamp: '1768352400', statusDisplay: 'Accepted' },
+      { id: '2066248111', timestamp: '1768351800', statusDisplay: 'Wrong Answer' },
     ],
   );
   assert.deepEqual(r.days, { '2026-01-14': 2, '2026-01-19': 8, '2025-01-01': 3 });
   assert.deepEqual(r.ac, { 2066248494: '2026-01-14', 2066248000: '2026-01-19' });
-  assert.deepEqual(r.links![2066248000], { day: localDay(new Date(1768867199 * 1000)), url: 'https://leetcode.com/problems/two-sum/' }); // his own day, not the UTC one
   assert.equal(r.cut, undefined); // fewer than 20 rows: the list holds every submission
   // 20 rows (the most it gives): the verdicts are whole from the day after the oldest row's UTC day
-  const rows = Array.from({ length: 20 }, (_, i) => ({ id: String(i), titleSlug: 'two-sum', timestamp: String(1768867199 - i * 3600), statusDisplay: 'Accepted' }));
+  const rows = Array.from({ length: 20 }, (_, i) => ({ id: String(i), timestamp: String(1768867199 - i * 3600), statusDisplay: 'Accepted' }));
   assert.deepEqual(parseLeetCode(['{"1768780800": 30}'], rows).cut, { at: (1768867199 - 19 * 3600) * 1000, from: '2026-01-20' });
   // submissions on the calendar and no list: no verdict is known, on any day
   assert.deepEqual(parseLeetCode(['{"1768780800": 30}'], null).cut, { at: Infinity, from: '9999-12-31' });

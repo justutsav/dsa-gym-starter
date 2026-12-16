@@ -215,7 +215,6 @@ button.chip-act:disabled:hover { background: transparent; }
 .solved-list li::before { content: counter(solved) "."; min-width: 22px; color: var(--text-3); font-size: var(--fs-label); text-align: right; font-variant-numeric: tabular-nums; }
 .solved-list a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .solved-list a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.solved-list .pf-icon { flex: none; width: 18px; } /* a logo is narrower than the SI badge: the links start on one line */
 .solved-more { margin: 8px 0 0; color: var(--text-3); font-size: var(--fs-label); }
 
 /* an empty gym (no submission yet): the never-practised tiles are short ghosts, and the two matrices (his mistakes are the data

@@ -52,15 +52,17 @@
 /* the whole window: the buttons, the cards and the foot keep to the chat's column (only the terminal uses all of it) */
 .app.is-coach-full .dock :is(.dock-actions, .dock-foot) { width: min(100%, 784px); margin-inline: auto; }
 .app.is-coach-full .dock :is(.visuals, .advice) { padding-inline: max(0px, (100% - 784px) / 2); }
-/* a window with room for it: the chat's column, and the drawings or the advice beside it from the head to the bottom */
-.dock-panel.has-beside { display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) max(44%, 100% - 820px); } /* a wider window gives the rest to the drawing */
-.has-beside > .dock-head { grid-column: 1 / 3; }
-.has-beside > .dock-actions { grid-area: 2 / 1; }
-.has-beside > .dock-foot { grid-area: 4 / 1; }
+/* a window with room for it: the drawings or the advice beside the chat, from the tabs to the bottom. The chat keeps the dock's
+   side of the window, where it stands in the split view too; a wider window gives the rest to the drawing */
+.dock-panel.has-beside { display: grid; grid-template: 'head head' auto 'side acts' auto 'side chat' minmax(0, 1fr) 'side foot' auto / max(44%, 100% - 820px) minmax(0, 1fr); }
+.app.is-dock-left .dock-panel.has-beside { grid-template: 'head head' auto 'acts side' auto 'chat side' minmax(0, 1fr) 'foot side' auto / minmax(0, 1fr) max(44%, 100% - 820px); }
+.has-beside > .dock-head { grid-area: head; }
+.has-beside > .dock-actions { grid-area: acts; }
+.has-beside > .dock-foot { grid-area: foot; }
 .has-beside > .term-stack { display: contents; }
-.has-beside > .term-stack > :is(.chat, .term-host) { grid-area: 3 / 1; }
-.has-beside > .beside-head { grid-area: 2 / 2; padding: 0 var(--s-3) 10px; border-left: 1px solid var(--line); }
-.app.is-coach-full .has-beside > .term-stack > :is(.visuals, .advice) { grid-area: 3 / 2 / 5 / 3; margin: 0; padding-inline: var(--s-3); border-left: 1px solid var(--line); }
+.has-beside > .term-stack > :is(.chat, .term-host) { grid-area: chat; }
+.app.is-coach-full .has-beside > .term-stack > :is(.visuals, .advice) { grid-area: side; margin: 0; padding-inline: var(--s-3); border-right: 1px solid var(--line); }
+.app.is-coach-full.is-dock-left .has-beside > .term-stack > :is(.visuals, .advice) { border-right: 0; border-left: 1px solid var(--line); }
 /* the dock on the left of the main view (Alt+Shift+Left, or the switch in Settings): rail | dock | main */
 .app.is-dock-left { grid-template-columns: var(--rail-w) auto minmax(0, 1fr); }
 .app.is-dock-left > .main { grid-column: 3 / 4; padding-left: var(--gap); }

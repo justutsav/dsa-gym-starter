@@ -8,7 +8,7 @@ argument-hint: "[submission number]"
 
 Submission: `$ARGUMENTS`. If empty, use the latest one (`gym state` shows its number).
 
-If he pasted code into the chat and asks about it (a problem from outside the app, or code that is not a submission), review THAT code in chat: the bug and its line first, then the reason, as a pointer he can act on. No `gym show`, no `gym log-review`. Record what you learn the way CLAUDE.md says under "Problems from outside the app", write or update his Advice card (CLAUDE.md, "Advice"), and stop: the steps below are for submissions.
+If he pasted code into the chat and asks about it (a problem from outside the app, or code that is not a submission), review THAT code in chat: the bug and its line first, then the reason, as a pointer he can act on. No `gym show`, no `gym log-review`. When he asks for it corrected, he gets his own program with only the wrong lines changed (CLAUDE.md, "Code he gives you"). Record what you learn the way CLAUDE.md says under "Problems from outside the app", write or update his Advice card (CLAUDE.md, "Advice"), and stop: the steps below are for submissions.
 
 ## 1. Look
 

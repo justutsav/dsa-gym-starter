@@ -68,7 +68,7 @@ export interface Stats {
   calendar: {
     days: Record<string, number>; accepted: Record<string, number>; lastAccepted: string | null; currentStreak: number; longestStreak: number;
     outside: { id: string; name: string; note: string | null; handle: string; at: string | null; error: string | null; days: Record<string, number>; accepted: Record<string, number>; acceptedFrom: string | null }[];
-    /** The problems solved on each day, in the gym and on every platform (shared/solved.ts). */
+    /** The SmartInterviews problems solved on each day (shared/solved.ts). */
     solved: Record<string, SolvedDay>;
   };
   /** Mean score of the solved problems, rounded; null when nothing is solved. */
@@ -278,7 +278,7 @@ export function computeStats(input: StatsInput): Stats {
     calendar: {
       days, accepted, lastAccepted: [accepted, ...outside.map((o) => o.accepted)].flatMap((d) => Object.keys(d)).sort().pop() ?? null,
       currentStreak: current, longestStreak: longest, outside,
-      solved: solvedByDay(input.problems, submissions, input.outside),
+      solved: solvedByDay(input.outside?.smartinterviews),
     },
     avgScoreSolved: solvedScores.length ? Math.round(solvedScores.reduce((a, b) => a + b, 0) / solvedScores.length) : null,
     mistakes: mistakeRows,

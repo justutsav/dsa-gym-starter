@@ -195,7 +195,7 @@ export function Dashboard({ dataVersion, current, plan }: { dataVersion: number;
         <LevelMatrix stats={stats} />
         <MistakesMatrix stats={stats} />
       </div>
-      <SolvedLinks stats={stats} today={today} />
+      {stats.calendar.outside?.some((o) => o.id === 'smartinterviews') && <SolvedLinks stats={stats} today={today} />}
       <ScoreSheet stats={stats} onOpen={open} />
     </div>
   );

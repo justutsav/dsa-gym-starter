@@ -410,8 +410,9 @@ export function CoachDock({ ref, boot, problem, side, open, full, width, reviews
           <div className="dock-tabs" role="tablist" aria-label="Coach and Claude tabs" onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY; }}>
             {all.map((id, i) => {
               const claude = tabs.find((t) => t.id === id);
-              const chip = { className: `dock-ctab${current === id ? ' is-on' : ''}`, onPointerDown: (e: React.PointerEvent<HTMLElement>) => dragTab(e, moveTab) };
-              const tab = { type: 'button' as const, role: 'tab', 'aria-selected': current === id, 'data-kbd': `Ctrl+${i + 1}`, onClick: () => pick(id) };
+              const aside = beside && besideTab === id; // it stands beside the chat: its tab is lit as the coach's is
+              const chip = { className: `dock-ctab${current === id || aside ? ' is-on' : ''}`, onPointerDown: (e: React.PointerEvent<HTMLElement>) => dragTab(e, moveTab) };
+              const tab = { type: 'button' as const, role: 'tab', 'aria-selected': current === id, 'aria-expanded': aside || undefined, 'data-kbd': `Ctrl+${i + 1}`, onClick: () => pick(id) };
               if (claude) return (
                 <span key={id} {...chip}>
                   <button {...tab} data-tab={id} data-tip={claude.live ? 'Claude Code on the app' : 'Claude Code ended: press Enter in it to open the chat again'}>{claude.title}</button>
@@ -450,18 +451,6 @@ export function CoachDock({ ref, boot, problem, side, open, full, width, reviews
           <Button icon={ScanSearch} tip="Review my last submission" disabled={!status.available} onClick={() => void ask('review')}>Review</Button>
           {open && <Popover {...newProps} align="end" tip="New problem">{newPanel}</Popover>}
         </div>
-        {beside && (
-          <div className="beside-head">
-            <div className="seg" role="group" aria-label="Beside the chat">
-              <button type="button" className={besideTab === 'advice' ? 'is-on' : ''} aria-pressed={besideTab === 'advice'} data-action="beside-advice" data-tip={adviceTip} onClick={() => setBesideTab('advice')}>
-                <Sparkles aria-hidden="true" />Advice{adviceNew && <Chip className="advice-new">New</Chip>}
-              </button>
-              <button type="button" className={besideTab === 'visuals' ? 'is-on' : ''} aria-pressed={besideTab === 'visuals'} data-action="beside-visuals" data-tip={visualsTip} onClick={() => setBesideTab('visuals')}>
-                <Shapes aria-hidden="true" />Visuals{visualsNew && <Chip className="advice-new">New</Chip>}
-              </button>
-            </div>
-          </div>
-        )}
         {current !== 'coach' ? null : !status.available ? (
           <div className="dock-off">
             <BlockError icon={Unplug} title="The coach is unavailable" detail={status.reason}
