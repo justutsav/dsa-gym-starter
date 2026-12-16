@@ -1,4 +1,4 @@
-import '@fontsource-variable/archivo';
+import '@fontsource-variable/archivo/wdth.css';
 import '../../client/src/styles/tokens.css';
 import '../../client/src/styles/base.css';
 import './phone.css';

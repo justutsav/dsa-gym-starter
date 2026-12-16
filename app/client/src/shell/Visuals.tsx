@@ -8,6 +8,7 @@ import { BlockError, Button, Chip, dayTime, EmptyState, IconButton, Markdown, to
 import { ChevronRight, Code, Eye, Lightbulb, Route, Trash2, Undo2 } from '../ui/icons';
 import { useStored } from '../util';
 import { newestOf, PinButton, setPinned } from './CardTools';
+import { WalkCard } from './WalkCard';
 
 export interface VisualCard { key: string; title: string; updated: string; pinned: boolean; text: string }
 
@@ -66,7 +67,7 @@ function Card({ card, startOpen, draw, changed }: { card: VisualCard; startOpen:
 
 /** Always mounted (it keeps the tab's "New" mark current); `onLatest` gets the newest card. Nothing is drawn until the
  *  tab has been shown once, so the drawing code is not loaded for a tab he never opens. */
-export function Visuals({ shown, beside, onLatest, off, onDraw }: { shown: boolean; /** Beside the chat, which keeps the keyboard. */ beside: boolean; onLatest(card: VisualCard | null): void; /** No coach to ask. */ off: boolean; onDraw(what: string): void }) {
+export function Visuals({ shown, beside, problem, onLatest, off, onDraw }: { shown: boolean; /** Beside the chat, which keeps the keyboard. */ beside: boolean; /** The problem on screen: its code is played line by line. */ problem: string | null; onLatest(card: VisualCard | null): void; /** No coach to ask. */ off: boolean; onDraw(what: string): void }) {
   const [cards, setCards] = useState<VisualCard[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [draw, setDraw] = useState(shown);
@@ -99,6 +100,7 @@ export function Visuals({ shown, beside, onLatest, off, onDraw }: { shown: boole
   const shownCards = cards?.filter((c) => c.title.toLowerCase().includes(needle));
   return (
     <div ref={box} id="visuals-panel" role="tabpanel" className="visuals" hidden={!shown} tabIndex={-1} aria-label="Visuals">
+      {draw && problem && <WalkCard key={problem} id={problem} shown={shown} />}
       {failed ? <BlockError title="Could not load the drawings" detail={failed} onRetry={() => void load()} />
         : cards && !cards.length ? (
           <>

@@ -1,4 +1,6 @@
 // Thin fetch wrapper and the live WebSocket. The token lives in an HttpOnly cookie.
+import type { SignIn } from '../../shared/leetcode';
+
 export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/${path}`, {
     method,
@@ -6,7 +8,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { signIn: data.signIn as SignIn | undefined });
   return data as T;
 }
 

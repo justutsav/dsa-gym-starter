@@ -26,7 +26,17 @@
 .vis-cell.is-bad .vis-cell-mark { color: var(--wa); }
 .vis-idx { justify-self: center; color: var(--text-3); font: var(--fs-meta) var(--mono); font-variant-numeric: tabular-nums; text-align: center; }
 
-.vis-arr { display: grid; gap: var(--s-0h) var(--s-0); width: max-content; }
+.vis-arr { display: grid; gap: var(--s-0h) 0; width: max-content; }
+/* an array is one strip cut by thin lines, not a row of boxes; the marks fill a place or underline it */
+:is(.vis-arr, .vis-grid) > .vis-cell { border: 0; border-radius: 0; border-right: 1px solid var(--line-strong); font-size: var(--fs-emph); }
+.vis-arr > .vis-cell:first-child { border-radius: var(--r-control) 0 0 var(--r-control); }
+.vis-arr > .vis-cell:has(+ .vis-idx) { border-right: 0; border-radius: 0 var(--r-control) var(--r-control) 0; }
+:is(.vis-arr, .vis-grid) > .vis-cell.is-now { background: var(--accent); box-shadow: none; color: var(--on-accent); font-weight: 700; }
+:is(.vis-arr, .vis-grid) > .vis-cell.is-ref { background: var(--line-strong); box-shadow: inset 0 -2px 0 var(--accent); }
+:is(.vis-arr, .vis-grid) > .vis-cell.is-good { background: var(--ac-bg); box-shadow: inset 0 -2px 0 var(--ac); }
+:is(.vis-arr, .vis-grid) > .vis-cell.is-bad { background: var(--wa-bg); box-shadow: inset 0 -2px 0 var(--wa); }
+:is(.vis-arr, .vis-grid) > .vis-cell.is-off { background: var(--surface); color: var(--text-3); }
+:is(.vis-arr, .vis-grid) > .vis-cell.is-ghost { border: 1px dashed var(--line-strong); background: none; }
 .vis-ptrs { display: grid; justify-items: center; align-content: start; gap: 1px; min-width: 0; }
 .vis-ptrs:has(b)::before { content: ''; border: 4px solid transparent; border-top: 0; border-bottom-color: var(--accent); }
 .vis-ptrs b { color: var(--accent); font: 600 var(--fs-meta) var(--mono); white-space: nowrap; }
@@ -41,42 +51,44 @@
 .vis-bits-name { color: var(--text); font-weight: 600; }
 .vis-bits-value { color: var(--text-2); }
 .vis-bits:not(:last-child) .vis-idx-row { display: none; } /* only the last row names the bit positions */
-.vis-row { display: flex; gap: var(--s-0); }
+.vis-row { display: flex; }
 .vis-row > * { flex: none; width: var(--vis-bit); min-width: 0; padding: 0; }
-.vis-row > .vis-cell { height: var(--vis-bit); }
+.vis-row > .vis-cell { height: var(--vis-bit); border: 0; border-right: 1px solid var(--code-bg); border-radius: 0; }
+.vis-row > .vis-cell:nth-last-child(4n), .vis-row > .vis-cell:first-child { border-radius: var(--r-chip) 0 0 var(--r-chip); }
+.vis-row > .vis-cell:nth-last-child(4n + 1) { border-radius: 0 var(--r-chip) var(--r-chip) 0; }
+.vis-row > .vis-cell.is-now { background: var(--accent); box-shadow: none; color: var(--on-accent); font-weight: 700; }
+.vis-row > .vis-cell.is-ref { box-shadow: inset 0 -2px 0 var(--accent); }
 .vis-row .vis-cell-mark { top: 0; right: 0; stroke-width: 4; } /* a bit's box is small: the tick keeps to its corner, in a thicker line */
 .vis-row > :nth-last-child(4n + 1):not(:last-child) { margin-right: var(--s-1h); } /* a gap every four bits */
 
-.vis-grid { display: grid; gap: var(--s-0); align-items: center; width: max-content; }
-.vis-grid .vis-cell { min-width: var(--vis-sq); height: var(--vis-sq); padding: 0 var(--s-1); }
+.vis-grid { display: grid; gap: 0; align-items: center; width: max-content; }
+.vis-grid > .vis-cell { min-width: var(--vis-sq); height: var(--vis-sq); padding: 0 var(--s-1); border-bottom: 1px solid var(--line-strong); font-size: var(--fs-body); }
 .vis-grid .vis-idx { padding: 0 var(--s-1); }
 
-.vis-vars { display: flex; flex-wrap: wrap; gap: var(--s-1h); }
-.vis-var { display: inline-flex; align-items: center; gap: var(--s-1h); height: 26px; padding: 0 var(--s-2); border: 1px solid var(--line); border-radius: var(--r-chip); background: var(--raised); font: var(--fs-label) var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; transition: border-color var(--t-fast); }
-.vis-var > span { color: var(--text-2); }
-.vis-var > b { color: var(--text); font-weight: 600; }
-.vis-var > .vis-was, .vis-var > i { color: var(--text-3); font-style: normal; }
-.vis-var.is-now { border-color: var(--accent); }
+.vis-vars { display: flex; flex-wrap: wrap; gap: var(--s-2h) var(--s-5); }
+.vis-var { display: grid; gap: 2px; min-width: 28px; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.vis-var > span { color: var(--text-3); font-size: var(--fs-label); }
+.vis-var > b { color: var(--text-2); font-size: var(--fs-object); font-weight: 500; line-height: 1.2; overflow-wrap: anywhere; }
+.vis-was { margin-right: var(--s-1h); color: var(--text-3); font-size: var(--fs-body); font-weight: 400; }
+.vis-var.is-now > span { color: var(--accent); }
+.vis-var.is-now > b { color: var(--accent); font-weight: 700; }
 
-.vis-steps { display: grid; gap: var(--s-2); min-width: 0; border-radius: var(--r-control); }
+.vis-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); min-width: 0; border-radius: var(--r-control); }
 .vis-steps:focus-visible { outline: none; } /* no frame inside the frame: the keycaps light up while the arrow keys step this walk-through */
 .vis-steps-bar { display: flex; align-items: center; gap: var(--s-1h); }
-.vis-steps-count { margin-left: var(--s-1); color: var(--text); font-size: var(--fs-label); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.vis-steps-count i { color: var(--text-3); font-style: normal; font-weight: 400; }
-.vis-steps-track { display: flex; flex: 1; gap: 2px; min-width: 0; max-width: 220px; margin-left: var(--s-1); }
-.vis-steps-track button { position: relative; flex: 1; min-width: 2px; height: 18px; padding: 0; border: 0; background: none; cursor: pointer; }
-.vis-steps-track button::after { content: ''; position: absolute; inset: 7px 0; border-radius: var(--r-bar); background: var(--line-strong); }
-.vis-steps-track button.is-done::after { background: var(--text-3); }
-.vis-steps-track button.is-on::after { background: var(--accent); }
-.vis-steps-track button:hover:not(.is-on)::after { background: var(--text-2); }
+.vis-steps-count { flex: none; min-width: 44px; color: var(--text); font-size: var(--fs-label); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.vis-steps-count i { color: var(--text-3); font-style: normal; }
+.vis-steps-range { flex: 1; min-width: 40px; max-width: 320px; height: 24px; margin: 0 auto 0 var(--s-1); appearance: none; background: none; cursor: pointer; }
+.vis-steps-range::-webkit-slider-runnable-track { height: 4px; border-radius: var(--r-bar); background: linear-gradient(to right, var(--text-2) var(--done), var(--line-strong) var(--done)); }
+.vis-steps-range::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: var(--r-pill); background: var(--accent); }
 /* every step's caption, and every step's picture, in one cell: the tallest one sets the height and only the current one shows */
 .vis-stack { display: grid; min-width: 0; }
 .vis-stack > * { grid-area: 1 / 1; min-width: 0; }
-.vis-caption { font-size: var(--fs-emph); }
+.vis-caption { font-size: var(--fs-title); font-weight: 600; }
 .vis-caption:not(.is-on), .vis-frame:not(.is-on) { visibility: hidden; }
 .vis-steps-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-3); min-width: 0; }
 .vis-stage { flex: 1 1 250px; }
-.vis-frame { display: grid; align-content: start; gap: var(--s-2h); }
+.vis-frame { display: grid; align-content: start; gap: var(--s-4); }
 .vis-steps-ask[hidden] { display: none; }
 .vis-code { flex: 1 1 250px; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--ground); font: var(--fs-code) / 20px var(--mono); }
 .vis-code-lines { overflow-x: auto; padding: var(--s-1h) 0; -webkit-mask-image: linear-gradient(to left, transparent 0, black var(--vis-fade)); mask-image: linear-gradient(to left, transparent 0, black var(--vis-fade)); animation: vis-fade linear both; animation-timeline: scroll(self inline); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
@@ -116,29 +128,79 @@
 .vis-compare-value { justify-self: end; font: 600 var(--fs-label) var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .vis-compare-rows.has-scale .vis-compare-bar { border-radius: var(--r-cell); background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-strong); } /* the whole bar is the most there can be */
 
-/* a plan as a path: a node per stage on one line, the problems of each as the chips the rest of the app uses */
-.vis-road { justify-items: stretch; width: 100%; max-width: 640px; gap: var(--s-2h); }
-.vis-road-head { display: flex; align-items: baseline; gap: var(--s-3); }
-.vis-road-count { color: var(--text-3); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-.vis-road-count b { color: var(--text); }
-.vis-stop { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: var(--s-2h); padding-bottom: var(--s-4); }
-.vis-stop:last-child { padding-bottom: 0; }
-.vis-stop:not(:last-child)::before { content: ''; position: absolute; top: 24px; bottom: 0; left: 11px; width: 2px; background: var(--line-strong); }
-.vis-stop.is-over:not(:last-child)::before { background: var(--heat-4); }
-.vis-stop-node { display: grid; place-items: center; width: 24px; height: 24px; border: 1.5px solid var(--line-strong); border-radius: var(--r-pill); color: var(--text-3); font: 600 var(--fs-meta) var(--mono); }
-.vis-stop.is-over .vis-stop-node { border-color: var(--heat-4); background: var(--heat-4); color: var(--ground); }
-.vis-stop.is-over .vis-stop-node svg { width: 13px; height: 13px; stroke-width: 3; }
-.vis-stop.is-at .vis-stop-node { border-color: var(--accent); background: var(--accent); color: var(--ground); }
-.vis-stop-body { display: grid; gap: var(--s-1h); min-width: 0; padding-top: 2px; }
-.vis-stop-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-2); color: var(--text-2); font-size: var(--fs-emph); }
-.vis-stop.is-at .vis-stop-title { color: var(--text); font-weight: 600; }
-.vis-stop.is-over .vis-stop-title { color: var(--text-3); }
-.vis-stop-here, .vis-stop-solved { color: var(--text-3); font-size: var(--fs-meta); font-weight: 400; }
-.vis-stop-here { color: var(--accent); }
-.vis-stop-note { color: var(--text-2); font-size: var(--fs-label); }
-.vis-stop-problems .is-next { border-color: var(--accent); }
-.vis-stop-problems { display: flex; flex-wrap: wrap; gap: var(--s-1h); }
+/* a plan as a map (ui/plan-map.css), and one stage of it at a time under it */
+.vis-road { justify-items: stretch; width: 100%; gap: var(--s-2h); }
+.vis .pmap-mark { background: var(--code-bg); }
+.vis .pmap-stop.is-now .pmap-mark { box-shadow: 0 0 0 5px var(--code-bg), 0 0 0 6px var(--accent); }
+.vis-road-stage { display: grid; gap: var(--s-1h); min-height: 84px; padding-top: var(--s-2h); border-top: 1px solid var(--line); }
+.vis-road-stage > b { font-size: var(--fs-title); font-weight: 600; }
+.vis-road-note { color: var(--text-2); font-size: var(--fs-body); }
+.vis-road-problems { display: flex; flex-wrap: wrap; gap: var(--s-1h); }
+.vis-road-problems .is-next { border-color: var(--accent); color: var(--text); }
+.vis-road-problems .is-done { color: var(--text-3); }
+.vis-road-problems .is-done svg { width: 12px; height: 12px; color: var(--heat-3); }
 .vis-note { color: var(--text-3); font-size: var(--fs-meta); }
+
+/* how a new topic opens: one question a screen, each a stop on a path. Blue = walked, chalk = here, as on the plan's map */
+.vis:has(> .vis-topic) { gap: var(--s-1); }
+.vis:has(> .vis-topic) > .vis-title { font-size: var(--fs-figure); letter-spacing: -0.015em; line-height: 1.2; }
+.vis-topic { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); min-width: 0; }
+.vis-topic:focus-visible { outline: none; }
+.vis-topic-what { color: var(--text-2); font-size: var(--fs-emph); }
+.vis-topic-nav { display: flex; }
+.vis-topic-nav button { position: relative; flex: 1; display: grid; place-items: center; min-width: 0; min-height: 36px; color: var(--text-3); cursor: pointer; }
+.vis-topic-nav button:not(:first-child)::before { content: ''; position: absolute; top: calc(50% - 1px); right: 50%; width: 100%; height: 2px; background: var(--line-strong); }
+.vis-topic-nav button:is(.is-done, .is-now)::before { background: var(--heat-2); }
+.vis-topic-nav i { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--line-strong); border-radius: var(--r-pill); background: var(--code-bg); transition: transform var(--t-fast) var(--ease); }
+.vis-topic-nav svg { width: 14px; height: 14px; }
+.vis-topic-nav button:hover i { transform: scale(1.1); color: var(--text); }
+.vis-topic-nav .is-done i { border-color: var(--heat-2); background: var(--heat-2); color: var(--on-dark); }
+.vis-topic-nav .is-now i { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.vis-topic-nav span { display: none; }
+.vis-topic-screens > .vis-frame { gap: var(--s-3h); }
+.vis-topic-ask { font-size: var(--fs-object); font-weight: 600; letter-spacing: -0.01em; }
+.vis-topic-pair { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-4) var(--s-6); } /* the picture beside the words where both fit */
+.vis-topic-pair > * { flex: 1 1 250px; min-width: 0; }
+.vis-topic-bar { --under: var(--code-bg); position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: var(--s-1h); padding-top: var(--s-2h); background: linear-gradient(transparent, var(--under) var(--s-2h)); box-shadow: 0 var(--s-3h) 0 var(--under); } /* always in sight: in a card taller than the window it stands on what is under it */
+.visuals-card .vis-topic-bar { --under: var(--term-bg); }
+.vis-lines { display: grid; gap: var(--s-3); max-width: 60ch; font-size: var(--fs-emph); }
+.vis-lines > div { display: grid; gap: 1px; }
+.vis-lines b { color: var(--text); font-weight: 600; }
+.vis-lines span { color: var(--text-2); }
+.vis-lines.is-dates { grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-4) var(--s-4); }
+.vis-lines.is-dates > div { grid-column: 1 / -1; grid-template-columns: subgrid; gap: inherit; align-items: baseline; }
+.vis-lines.is-dates b { font-size: var(--fs-figure); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
+.vis-lines.is-dates span { color: var(--text); }
+.vis-lines.is-big { gap: var(--s-5); }
+.vis-lines.is-big > div { gap: var(--s-1); }
+.vis-lines.is-big b { font-size: var(--fs-figure); letter-spacing: -0.02em; line-height: 1; }
+.vis-why { display: grid; gap: var(--s-3); max-width: 60ch; font-size: var(--fs-emph); }
+.vis-why > div { display: grid; gap: 1px; }
+.vis-why i { color: var(--text-3); font-size: var(--fs-label); font-style: normal; }
+.vis-why b { color: var(--text-3); font-size: var(--fs-object); font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; }
+.vis-why > div:last-child b { color: var(--text); }
+.vis-why span { color: var(--text-2); }
+.vis-when { display: grid; gap: var(--s-4) var(--s-5); font-size: var(--fs-emph); }
+.vis-when > div { display: grid; align-content: start; gap: var(--s-2); }
+.vis-when b { display: flex; align-items: center; gap: var(--s-1h); font-weight: 600; }
+.vis-when svg { width: 16px; height: 16px; stroke-width: 3; color: var(--text-2); }
+.vis-when span { padding-left: 22px; color: var(--text-2); }
+@container (min-width: 480px) {
+  .vis-when { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 640px; }
+  .vis-lines.is-pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4) var(--s-5); max-width: 640px; }
+}
+/* room for both: the questions stand left as a list, the answer beside them */
+@container (min-width: 700px) {
+  .vis-topic { grid-template-columns: 232px minmax(0, 1fr); gap: var(--s-4) var(--s-6); }
+  .vis-topic-what { grid-column: 1 / -1; }
+  .vis-topic-nav { grid-row: 2 / span 2; flex-direction: column; }
+  .vis-topic-nav button { flex: none; grid-template-columns: 28px 1fr; justify-items: start; gap: var(--s-2h); min-height: 40px; text-align: left; }
+  .vis-topic-nav button:not(:first-child)::before { top: -50%; right: auto; left: 13px; width: 2px; height: 100%; }
+  .vis-topic-nav span { display: block; font-size: var(--fs-body); }
+  .vis-topic-nav .is-done span { color: var(--text-2); }
+  .vis-topic-nav .is-now span { color: var(--text); font-weight: 600; }
+  .vis-topic-ask { font-size: var(--fs-figure); letter-spacing: -0.02em; }
+}
 
 .vis-broken { display: grid; gap: var(--s-1h); margin: var(--s-2h) 0; padding: var(--s-2h) var(--s-3); border: 1px dashed var(--line-strong); border-radius: var(--r-control); } /* dashed: no drawing here yet */
 .vis-broken-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); color: var(--text); }
@@ -164,6 +226,8 @@
 .vis-diagram > svg { position: absolute; inset: 0; overflow: visible; }
 .vis-at { position: absolute; display: grid; }
 .vis-at > .vis-cell { min-width: 0; height: 30px; padding: 0; } /* 30px: NODE_H in shared/visual-layout.ts */
+.vis-diagram.is-round .vis-cell { border-radius: var(--r-pill); border-width: 1.5px; }
+.vis-diagram.is-round .vis-cell.is-now { background: var(--accent); box-shadow: none; color: var(--on-accent); }
 .vis-null { color: var(--text-3); font-size: var(--fs-label); }
 .vis-at > .vis-ptrs { position: absolute; top: calc(100% + 2px); left: 50%; transform: translateX(-50%); }
 .vis-at > .vis-ptrs b { padding: 0 2px; border-radius: var(--r-cell); background: var(--code-bg); } /* an edge passes under a name, never through it */
@@ -206,5 +270,32 @@
 .vis-item.is-bad .vis-cell-mark { color: var(--wa); }
 
 .vis-calls { display: grid; justify-items: start; gap: 2px; width: max-content; }
-.vis-call { padding: 2px var(--s-2); border-left: 2px solid var(--line-strong); color: var(--text-2); font: var(--fs-label) var(--mono); white-space: nowrap; }
-.vis-call.is-now { border-left-color: var(--accent); background: var(--hover); color: var(--text); }
+.vis-call { display: flex; align-items: baseline; gap: var(--s-1h); padding: 3px var(--s-2h); border-left: 2px solid var(--line-strong); color: var(--text-2); font: var(--fs-body) var(--mono); white-space: nowrap; }
+.vis-call > i { color: var(--text-3); font: var(--fs-label) var(--font); }
+.vis-call > b { color: var(--text); font-weight: 700; }
+.vis-call.is-now { border-left-color: var(--accent); background: var(--hover); color: var(--accent); font-weight: 600; }
+.vis-call.is-back { border-left-style: dashed; }
+
+/* a number line: bars over it for ranges, dots on it for values, and nothing else */
+.vis-nline { justify-items: stretch; width: 100%; max-width: 640px; }
+.vis-nline-box { position: relative; min-width: 0; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.vis-nline-box > * { position: absolute; }
+.vis-naxis { right: 8px; left: 8px; height: 2px; margin-top: -1px; border-radius: var(--r-bar); background: var(--line-strong); }
+.vis-nspan { display: flex; align-items: center; justify-content: center; gap: var(--s-1); height: 26px; border-radius: var(--r-control); background: var(--line-strong); color: var(--text); font: 500 var(--fs-label) var(--font); white-space: nowrap; transition: left var(--t-med), width var(--t-med); }
+.vis-nspan svg { width: 13px; height: 13px; stroke-width: 3; }
+.vis-nspan.is-now { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.vis-nspan.is-ref { background: none; box-shadow: inset 0 0 0 1px var(--accent); }
+.vis-nspan.is-good { background: var(--ac-bg); box-shadow: inset 0 0 0 1px var(--ac); }
+.vis-nspan.is-bad { background: var(--wa-bg); box-shadow: inset 0 0 0 1px var(--wa); }
+.vis-nspan.is-off { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--text-3); }
+.vis-ndot { width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid var(--code-bg); border-radius: var(--r-pill); background: var(--text); }
+.vis-ndot.is-good { background: var(--ac); }
+.vis-ndot.is-bad { background: var(--wa); }
+.vis-ndot.is-off { background: var(--text-3); }
+.vis-nstem { width: 1px; background: var(--line-strong); }
+.vis-nend { color: var(--text-3); font-size: var(--fs-meta); transform: translateX(-50%); }
+.vis-nname { display: grid; justify-items: center; color: var(--text-2); font-size: var(--fs-label); line-height: 1.3; white-space: nowrap; transform: translateX(-50%); background: var(--code-bg); }
+.vis-nname b { color: var(--text); font-size: var(--fs-body); font-weight: 600; }
+.vis-nname i { font-style: normal; }
+.vis-nname.is-now i { color: var(--accent); font-weight: 700; }
+.vis-nname.is-off b { color: var(--text-3); }

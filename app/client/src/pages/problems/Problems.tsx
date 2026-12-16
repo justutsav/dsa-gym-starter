@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { Boot, ProblemRow } from '../../App';
+import { PlanPanel } from '../../shell/PlanPanel';
 import { ViewHeader } from '../../shell/ViewHeader';
 import { Button, Chip, clock, dayTime, EmptyState, Icons, Keys, LcMark, Level, Menu, PlatformIcon, Score, Status, ToggleChip, topicName, Verdict } from '../../ui';
 import './problems.css';
@@ -11,7 +12,7 @@ import './problems.css';
 const STATUSES = ['new', 'attempted', 'solved', 'studied'] as const;
 const SPARSE = 12; // problems or fewer: the page is mostly empty, so show what is covered and what is not
 const STATUS_WORD: Record<string, string> = { new: 'New', attempted: 'Attempted', solved: 'Solved', studied: 'Studied' };
-type SortKey = 'status' | 'title' | 'topic' | 'level' | 'score' | 'wrong' | 'hints' | 'time' | 'last';
+type SortKey = 'plan' | 'status' | 'title' | 'topic' | 'level' | 'score' | 'wrong' | 'hints' | 'time' | 'last';
 type Sort = { key: SortKey; dir: 1 | -1 };
 const COLUMNS: { key: SortKey; label: string; num?: boolean }[] = [
   { key: 'status', label: 'Status' }, { key: 'title', label: 'Problem' }, { key: 'topic', label: 'Topic' }, { key: 'level', label: 'Level' },
@@ -21,7 +22,7 @@ const COLUMNS: { key: SortKey; label: string; num?: boolean }[] = [
 ];
 
 // a problem with no submission has no score and no wrong count; one never opened has no "last" and sorts after the rest either way
-const value = (p: ProblemRow, key: SortKey): string | number | null => ({
+const value = (p: ProblemRow, key: Exclude<SortKey, 'plan'>): string | number | null => ({
   status: STATUSES.indexOf(p.status as (typeof STATUSES)[number]), title: p.title.toLowerCase(), topic: (p.origin?.site ?? topicName(p.topic)).toLowerCase(), level: p.level,
   score: p.score ?? -1, wrong: p.submissions === 0 ? -1 : p.wrong, hints: p.submissions === 0 ? -1 : p.hints, time: p.timeToAcSec ?? -1, last: p.lastActivity ? Date.parse(p.lastActivity) : null,
 })[key];
@@ -109,10 +110,13 @@ export function Problems({ boot, current, onOpen }: { boot: Boot; current: strin
   const [topic, setTopic] = useState('');
   const [src, setSrc] = useState<'' | 'gym' | 'leetcode'>(''); // preview: where a problem comes from
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<Sort>({ key: 'last', dir: -1 });
+  const [picked, setSort] = useState<Sort | null>(null); // null: the plan's order when there is one, else the last touched first
+  const sort: Sort = picked ?? (boot.plan ? { key: 'plan', dir: 1 } : { key: 'last', dir: -1 });
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const ps = boot.problems;
+  // the plan's open problems in its order, then the rest by last activity
+  const order = new Map(boot.plan?.stages.flatMap((s) => s.problems).filter((p) => !p.done).map((p, i) => [p.id, i + 1]));
 
   useEffect(() => { // "/" focuses the search, only while this view is the one on screen
     const onKey = (e: KeyboardEvent) => {
@@ -131,14 +135,17 @@ export function Problems({ boot, current, onOpen }: { boot: Boot; current: strin
   const fromSrc = (p: ProblemRow, s: string) => !s || (s === 'leetcode') === !!p.source;
   const inScope = ps.filter((p) => fromSrc(p, src) && (!topic || p.topics.includes(topic)) && (!q || p.title.toLowerCase().includes(q))); // the status chips count within topic and search
   const rows = useMemo(() => inScope.filter((p) => !status || p.status === status).sort((a, b) => {
-    const x = value(a, sort.key), y = value(b, sort.key);
+    const key = sort.key === 'plan' ? 'last' : sort.key, dir = sort.key === 'plan' ? -1 : sort.dir;
+    const i = sort.key === 'plan' ? (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99) : 0;
+    if (i) return i;
+    const x = value(a, key), y = value(b, key);
     if (x === null || y === null) return Number(x === null) - Number(y === null) || a.title.localeCompare(b.title); // blanks last in both directions
-    return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || a.title.localeCompare(b.title);
-  }), [inScope, status, sort]); // eslint-disable-line react-hooks/exhaustive-deps -- inScope is derived from the deps below
+    return (x < y ? -1 : x > y ? 1 : 0) * dir || a.title.localeCompare(b.title);
+  }), [inScope, status, sort, order]); // eslint-disable-line react-hooks/exhaustive-deps -- inScope is derived from the deps below
   const count = (s: string) => inScope.filter((p) => !s || p.status === s).length;
   const filtered = !!(status || topic || q || src);
   const clear = () => { setStatus(''); setTopic(''); setQuery(''); setSrc(''); };
-  const sortBy = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: (-s.dir) as 1 | -1 } : { key, dir: key === 'title' || key === 'topic' || key === 'status' ? 1 : -1 }));
+  const sortBy = (key: SortKey) => setSort((s) => (s?.key === key ? { key, dir: (-s.dir) as 1 | -1 } : { key, dir: key === 'title' || key === 'topic' || key === 'status' ? 1 : -1 }));
 
   return (
     <div className="view-problems" ref={root}>
@@ -159,7 +166,7 @@ export function Problems({ boot, current, onOpen }: { boot: Boot; current: strin
         </section>
       ) : (
         <>
-          <Resume boot={boot} current={current} onOpen={onOpen} />
+          {boot.plan ? <PlanPanel plan={boot.plan} boot={boot} current={current} onOpen={onOpen} /> : <Resume boot={boot} current={current} onOpen={onOpen} />}
           <div className="filters">
             <div className="statuschips" role="group" aria-label="Filter by status">
               <ToggleChip className="fchip" pressed={!status} onChange={() => setStatus('')}>All<span className="num">{count('')}</span></ToggleChip>
@@ -203,7 +210,7 @@ export function Problems({ boot, current, onOpen }: { boot: Boot; current: strin
                   {rows.map((p) => (
                     <tr key={p.id} className={`clickable${p.id === current ? ' is-current' : ''}`} data-problem={p.id} onClick={() => onOpen(p.id)}>
                       <td data-col="status"><Status status={p.status} /></td>
-                      <td data-col="title" className="t-title t-problem">{p.source && <LcMark num={p.source.num} />}<button type="button" className="row-open" aria-current={p.id === current ? 'true' : undefined}>{p.title}</button></td>
+                      <td data-col="title" className="t-title t-problem">{p.source && <LcMark num={p.source.num} />}<button type="button" className="row-open" aria-current={p.id === current ? 'true' : undefined}>{p.title}</button>{p.id === boot.plan?.now && <Chip className="row-now">Now</Chip>}</td>
                       <td data-col="topic">{p.origin ? p.origin.site : topicName(p.topic)}</td>
                       <td data-col="level">{p.origin ? <span className="dash" data-tip="From another site: not levelled, not scored">–</span> : <Level n={p.level} />}</td>
                       <td data-col="score" className="t-num"><Score value={p.score} /></td>

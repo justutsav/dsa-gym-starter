@@ -12,7 +12,16 @@ import { z } from 'zod/v4';
 
 /** The fence's language: ```visual */
 export const VISUAL_LANG = 'visual';
-export const LIMITS = { cells: 64, gridRows: 24, bits: 32, steps: 40, caption: 110, title: 60, options: 5, bars: 6, question: 200, option: 80, why: 160, source: 20_000, treeNodes: 31, graphNodes: 12, graphEdges: 30, listNodes: 16, node: 8, stages: 10, stageProblems: 6, sceneSide: 40, sceneItems: 40, calls: 8, call: 44 };
+export const LIMITS = { cells: 64, gridRows: 24, bits: 32, steps: 40, caption: 110, title: 60, options: 5, bars: 6, question: 200, option: 80, why: 160, source: 20_000, treeNodes: 31, graphNodes: 12, graphEdges: 30, listNodes: 16, node: 8, stages: 10, stageProblems: 6, sceneSide: 40, sceneItems: 40, calls: 8, call: 44, linePoints: 12, lineSpans: 10, lineText: 24 };
+/** The lines of a Topic: how many, how long its bold words (the part before ": ") and the rest may be. Short on purpose
+ *  (owner, 2026-12-16: "make sure that the coach don't write all the things in a large ass paragraph"). */
+export const TOPIC: Record<'from' | 'why' | 'use' | 'skip' | 'cases' | 'inside' | 'cool' | 'path' | 'watch', { n: [number, number]; lead?: number; rest: number }> = {
+  from: { n: [1, 3], lead: 10, rest: 90 }, why: { n: [2, 2], lead: 26, rest: 70 }, use: { n: [2, 4], rest: 64 }, skip: { n: [1, 3], rest: 64 }, cases: { n: [3, 5], lead: 22, rest: 64 },
+  inside: { n: [1, 3], lead: 24, rest: 84 }, cool: { n: [1, 3], lead: 14, rest: 100 }, path: { n: [3, 7], rest: 30 }, watch: { n: [2, 4], lead: 22, rest: 84 },
+};
+export const TOPIC_WHAT = 80;
+/** "Undo: take it out after the call" as its bold words and the rest. */
+export const leadOf = (line: string): [string, string] => { const k = line.indexOf(': '); return k < 0 ? ['', line] : [line.slice(0, k), line.slice(k + 2)]; };
 /** A gym problem's id (= PROBLEM_ID in shared/store.ts, which needs node). */
 const PROBLEM = /^p\d{4}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -82,7 +91,14 @@ const Scene = spec('Scene', 'The real things of the problem, placed freely: the 
   ground: z.array(item).optional(),
   label: z.string().optional(),
 }));
-const Calls = spec('Calls', 'The call stack of a recursion: the calls open at this moment, the first one first, the one that is running last. Write each parameter with its name, so he sees what his variables hold in that call: "solve(n=2, from=A, to=B)".', z.object({
+const NumberLine = spec('NumberLine', 'A line of numbers from min to max, for anything that is a range or a distance: the search space of a binary search (one span from lo to hi, the thrown-away part marked off, lo, mid and hi as points), intervals that overlap or merge, a gap between two values, a jump. points: a dot at a value with a short name ("mid"); the value is written by itself. spans: a bar from one value to another with a short text. Spans that overlap are stacked. Keep min and max the same in every step.', z.object({
+  min: z.number(),
+  max: z.number(),
+  points: z.array(z.object({ at: z.number(), name: value.optional(), mark: z.enum(['now', 'ref', 'good', 'bad', 'off']).optional() })).optional(),
+  spans: z.array(z.object({ from: z.number(), to: z.number(), text: value.optional(), mark: z.enum(['now', 'ref', 'good', 'bad', 'off']).optional() })).optional(),
+  label: z.string().optional(),
+}));
+const Calls = spec('Calls', 'A recursion as a staircase: every call one step further in. The calls open at this moment, the first one first, the one that is running last. Write each parameter with its name, so he sees what his variables hold in that call: "solve(n=2, from=A, to=B)". When a call comes back, keep it one step longer as the last line with its value after an arrow: "fact(n=2) -> 2".', z.object({
   calls: z.array(z.string()),
   label: z.string().optional(),
 }));
@@ -95,47 +111,62 @@ const Quiz = spec('Quiz', 'A question he answers with a click. answer: the index
 }));
 const Step = spec('Step', 'One frame of Steps. The first step is the start; each later one is one decision and the change it makes. caption: what just happened and why, at most 12 words. show: the state AFTER it (and, if you like, one Quiz that makes him predict the next step). line: the line of the Steps code that just ran (1 = its first line).', z.object({
   caption: z.string(),
-  show: z.array(z.union([Arr.ref, Bits.ref, Grid.ref, Vars.ref, Tree.ref, Graph.ref, List.ref, Scene.ref, Calls.ref, Quiz.ref])),
+  show: z.array(z.union([Arr.ref, Bits.ref, Grid.ref, Vars.ref, Tree.ref, Graph.ref, List.ref, Scene.ref, NumberLine.ref, Calls.ref, Quiz.ref])),
   line: z.number().optional(),
 }));
 const Steps = spec('Steps', 'A walk-through he steps through (buttons, or ← →) or plays. code: the C++ being traced, drawn beside the frames with the current line lit.', z.object({
   steps: z.array(Step.ref),
   code: z.string().optional(),
 }));
-const Compare = spec('Compare', 'Numbers side by side as bars (steps, ms, bytes). note: where the numbers come from ("computed: N·Q at N = Q = 2·10^5"). of: what a full bar stands for; give it for every percent, mastery or score (100), or the largest value fills its bar.', z.object({
+const Compare = spec('Compare', 'Numbers side by side as bars (steps, ms, bytes). Only when the size of real numbers IS the point (10^10 steps against 10^5): never for his mastery, his scores or his progress, which the Dashboard shows. note: where the numbers come from ("computed: N·Q at N = Q = 2·10^5"). of: what a full bar stands for; give it for every percent, mastery or score (100), or the largest value fills its bar.', z.object({
   labels: z.array(z.string()),
   values: z.array(z.number()),
   unit: z.string().optional(),
   note: z.string().optional(),
   of: z.number().optional(),
 }));
-const Stage = spec('Stage', 'One stop of a Roadmap. title: what it is, at most 8 words. problems: ids of gym problems ("p0001-find-in-sorted"); each is drawn with its name and its live state, and opens with a click. note: one line, why this one now or what to watch. done: true only for a finished stage without problems; one with problems is done when he has solved them all.', z.object({
+const Stage = spec('Stage', 'One stop of a Roadmap. title: the topic in one to three words, it stands under its stop ("Binary search"). problems: ids of gym problems ("p0001-find-in-sorted"); each is drawn with its name and its live state, and opens with a click. note: one line, why this one now or what to watch. done: true only for a finished stage without problems; one with problems is done when he has solved them all.', z.object({
   title: z.string(),
   problems: z.array(z.string()).optional(),
   note: z.string().optional(),
   done: z.boolean().optional(),
 }));
-const Roadmap = spec('Roadmap', 'A plan as a path of stages, top to bottom: what comes next, an order to learn things in. Use this for any plan, never Steps. The first stage that is not done is drawn as the one he is at, and it moves on by itself as he solves.', z.object({
+const Roadmap = spec('Roadmap', 'A plan as a map: every stage is a stop on one winding path, walked up to where he is. What comes next, an order to learn things in. Use this for any plan, never Steps, never Vars. A click on a stop shows its note and its problems. The first stage that is not done is drawn as the one he is at, and it moves on by itself as he solves.', z.object({
   stages: z.array(Stage.ref),
   label: z.string().optional(),
+}));
+const picture = z.union([Arr.ref, Bits.ref, Grid.ref, Tree.ref, Graph.ref, List.ref, Scene.ref, NumberLine.ref, Calls.ref]);
+const Topic = spec('Topic', 'How a topic he has not met opens: eight small screens he clicks through, one question each. It is the whole drawing, nothing beside it. what: the topic in one plain sentence. from: where it comes from, a date and what happened ("1848: a chess puzzle asks for it"). why: what it costs without it and with it, the size first, the same thing counted both times ("2,097,150 letters: every word of 20 written out, then checked"). use / skip: when to reach for it, when not. cases: where it is used, a name and how ("Sudoku: fill a cell, erase it when stuck"). inside: what it uses internally (the call stack, a heap, hashing) and what that means for him. cool: things worth telling a friend, the number or the name first ("92: ways to place 8 queens"). path: what you will do together, in order, a few words each; the first one is what his button asks you for. watch: what usually goes wrong. Lines of from, why, cases, inside, cool and watch are "bold words: the rest". picture: one drawing of the idea, shown with why, of the very example why counts. inner: one drawing of what happens inside, on that example too. Only facts you are sure of: run a program for a count, and leave out a date or a name you would have to guess.', z.object({
+  what: z.string(),
+  from: z.array(z.string()),
+  why: z.object({ without: z.string(), with: z.string() }),
+  use: z.array(z.string()),
+  skip: z.array(z.string()),
+  cases: z.array(z.string()),
+  inside: z.array(z.string()),
+  cool: z.array(z.string()),
+  path: z.array(z.string()),
+  watch: z.array(z.string()),
+  picture: picture.optional(),
+  inner: picture.optional(),
 }));
 const Ask = spec('Ask', 'A button that sends this question to you in the chat: a follow-up he is likely to want. At most 2 in a drawing.', z.object({
   question: z.string(),
 }));
 const Visual = spec('Visual', 'The drawing: a title (what it shows, at most 8 words) and its parts, top to bottom.', z.object({
   title: z.string(),
-  children: z.array(z.union([Steps.ref, Arr.ref, Bits.ref, Grid.ref, Vars.ref, Tree.ref, Graph.ref, List.ref, Scene.ref, Calls.ref, Quiz.ref, Compare.ref, Roadmap.ref, Ask.ref])),
+  children: z.array(z.union([Steps.ref, Arr.ref, Bits.ref, Grid.ref, Vars.ref, Tree.ref, Graph.ref, List.ref, Scene.ref, NumberLine.ref, Calls.ref, Quiz.ref, Compare.ref, Roadmap.ref, Topic.ref, Ask.ref])),
 }));
 
 /** Every component, the root first. The page gives each its renderer (client/src/ui/visual/parts.tsx). */
-export const SPECS = [Visual, Steps, Step, Arr, Bits, Grid, Vars, Tree, Graph, List, Scene, Calls, Quiz, Compare, Roadmap, Stage, Ask];
+export const SPECS = [Visual, Steps, Step, Arr, Bits, Grid, Vars, Tree, Graph, List, Scene, NumberLine, Calls, Quiz, Compare, Roadmap, Stage, Topic, Ask];
 /** What each renderer is given. A part inside another (a Step's `show`) arrives as a parsed element, not as these. */
 export interface Props {
   Visual: z.infer<typeof Visual.props>; Steps: z.infer<typeof Steps.props>; Step: z.infer<typeof Step.props>; Arr: z.infer<typeof Arr.props>;
   Bits: z.infer<typeof Bits.props>; Grid: z.infer<typeof Grid.props>; Vars: z.infer<typeof Vars.props>; Quiz: z.infer<typeof Quiz.props>;
   Compare: z.infer<typeof Compare.props>; Roadmap: z.infer<typeof Roadmap.props>; Stage: z.infer<typeof Stage.props>; Ask: z.infer<typeof Ask.props>;
   Tree: z.infer<typeof Tree.props>; Graph: z.infer<typeof Graph.props>; List: z.infer<typeof List.props>;
-  Scene: z.infer<typeof Scene.props>; Calls: z.infer<typeof Calls.props>;
+  Scene: z.infer<typeof Scene.props>; NumberLine: z.infer<typeof NumberLine.props>; Calls: z.infer<typeof Calls.props>; Topic: z.infer<typeof Topic.props>;
 }
 export const ROOT = 'Visual';
 const library = createLibrary({ root: ROOT, components: SPECS });
@@ -383,6 +414,16 @@ export function checkVisual(source: string): string[] {
         }
         break;
       }
+      case 'NumberLine': {
+        if (!(Number.isFinite(p.min) && Number.isFinite(p.max) && p.min < p.max)) { bad(`min is ${p.min} and max is ${p.max}: min must be smaller`); break; }
+        const inside = (v: unknown, what: string) => { if (typeof v !== 'number' || v < p.min || v > p.max) bad(`${what} is ${JSON.stringify(v)}, outside the line from ${p.min} to ${p.max}`); };
+        const short = (v: unknown) => { if (v != null && String(v).length > LIMITS.lineText) bad(`${JSON.stringify(v)} is over ${LIMITS.lineText} characters: the caption has room for more`); };
+        if (!p.points?.length && !p.spans?.length) bad('no points and no spans: nothing to show on the line');
+        if ((p.points?.length ?? 0) > LIMITS.linePoints || (p.spans?.length ?? 0) > LIMITS.lineSpans) bad(`at most ${LIMITS.linePoints} points and ${LIMITS.lineSpans} spans`);
+        for (const x of p.points ?? []) { inside(x?.at, 'a point'); short(x?.name); }
+        for (const x of p.spans ?? []) { inside(x?.from, 'the start of a span'); inside(x?.to, 'the end of a span'); if (x?.from > x?.to) bad(`a span runs from ${x.from} to ${x.to}: from comes first (an empty range is no span)`); short(x?.text); }
+        break;
+      }
       case 'Calls': {
         const n = p.calls?.length ?? 0;
         if (!n) bad('calls is empty: leave the part out, or show the call that just returned in the caption');
@@ -431,6 +472,25 @@ export function checkVisual(source: string): string[] {
         for (const id of p.problems ?? []) if (!PROBLEM.test(id)) bad(`problems has ${JSON.stringify(id)}, which is not a problem id: write it as the folder in problems/ is called ("p0001-find-in-sorted"). Anything else goes in the note`);
         break;
       }
+      case 'Topic': {
+        const line = (name: string, text: unknown, most: number) => {
+          const t = String(text ?? '').trim();
+          if (!t) bad(`${name} is empty`);
+          else if (t.length > most) bad(`${name} is ${t.length} characters: at most ${most}, one short line ("${t.slice(0, 40)}...")`);
+        };
+        line('what', p.what, TOPIC_WHAT);
+        for (const [name, { n: [lo, hi], lead, rest }] of Object.entries(TOPIC)) {
+          const lines = (name === 'why' ? [p.why?.without, p.why?.with] : p[name] ?? []) as unknown[];
+          if (lines.length < lo || lines.length > hi) bad(`${name} has ${lines.length} line${lines.length === 1 ? '' : 's'}: from ${lo} to ${hi}`);
+          lines.forEach((x, k) => {
+            const [a, b] = lead ? leadOf(String(x)) : ['', String(x)];
+            if (lead && !a) bad(`${name}, line ${k + 1} has no bold words: write "two or three words: the rest" ("${String(x).slice(0, 40)}")`);
+            else if (lead && a.length > lead) bad(`${name}, line ${k + 1}: the part before ": " is ${a.length} characters: at most ${lead} ("${a}")`);
+            line(`${name}, line ${k + 1}`, b, rest);
+          });
+        }
+        break;
+      }
       case 'Ask':
         if (!String(p.question ?? '').trim()) bad('the question is empty');
         else if (String(p.question).length > LIMITS.question) bad(`the question is over ${LIMITS.question} characters`);
@@ -459,10 +519,33 @@ export function visualBlocks(markdown: string): { line: number; source: string }
   return out;
 }
 
+/** What draws, but does not help a tired student (owner, 2026-12-16: "either those blocky things or just those bar chart").
+ *  Only `gym check-visual` says these: a card written before this rule still draws in the app. */
+export function checkTaste(source: string): string[] {
+  parser ??= createParser(library.toJSONSchema(), ROOT);
+  const out: string[] = [];
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (typeof v === 'string') { // an id is a folder name: he knows problems by their titles
+      const id = /\bp\d{4}\b[\w-]*/.exec(v);
+      if (id) out.push(`"${v.slice(0, 60)}" shows him the id ${id[0]}: write the problem's title (only a Stage's problems takes ids)`);
+      return;
+    }
+    if (!v || typeof v !== 'object') return;
+    if (!isEl(v)) return Object.entries(v).forEach(([name, x]) => { walk(name); walk(x); });
+    const p = v.props;
+    if (v.typeName === 'Compare' && /master|score|progress/i.test(`${p.unit ?? ''} ${p.note ?? ''}`)) out.push('Compare: his mastery and scores are on the Dashboard already. For where he stands and what comes next, draw a Roadmap');
+    if (v.typeName === 'Steps' && (p.steps as El[])?.every((s) => (s?.props?.show as El[])?.every((c) => c?.typeName === 'Vars'))) out.push('Steps: every step shows only Vars, rows of words in boxes. A plan is a Roadmap; an algorithm needs the thing it works on (Arr, NumberLine, Grid, Tree, Graph, List, Scene, Calls)');
+    for (const [name, x] of Object.entries(p)) if (!(v.typeName === 'Stage' && name === 'problems')) walk(x);
+  };
+  walk(parser.parse(source).root);
+  return [...new Set(out)];
+}
+
 /** Checks every drawing of a markdown file. `problems` is empty when all of them draw. */
 export function checkVisualFile(markdown: string): { blocks: number; problems: string[] } {
   const blocks = visualBlocks(markdown);
-  const problems = blocks.flatMap((b, k) => checkVisual(b.source).map((p) => `${blocks.length > 1 ? `drawing ${k + 1} (line ${b.line})` : `line ${b.line}`}: ${p}`));
+  const problems = blocks.flatMap((b, k) => [...checkVisual(b.source), ...checkTaste(b.source)].map((p) => `${blocks.length > 1 ? `drawing ${k + 1} (line ${b.line})` : `line ${b.line}`}: ${p}`));
   return { blocks: blocks.length, problems };
 }
 
@@ -489,10 +572,9 @@ z = Bits(8, 8, {now: [2]}, "x & (x - 1)")
 q = Quiz("How many times can you do this to 13 before it is 0?", ["2", "3", "4"], 1, "13 is 1101: three set bits, one cleared each time.", ["Count the 1s in 1101: there are more than two.", "", "Only a set bit is cleared, and 1101 has three of them."])`,
   },
   {
-    name: 'A pattern, numbers as bars, and a follow-up button',
-    source: `root = Visual("Hollow diamond: edge cells of a 5 x 5", [g, c, more])
+    name: 'A pattern and a follow-up button',
+    source: `root = Visual("Hollow diamond: edge cells of a 5 x 5", [g, more])
 g = Grid(["  *  ", " * * ", "*   *", " * * ", "  *  "], {now: [[1, 3]]}, "(1, 3): abs(1 - 2) + abs(3 - 2) == 2")
-c = Compare(["check every cell", "print only the edge"], [25, 8], "cells", "computed: 5 x 5 cells, 8 of them on the edge")
 more = Ask("Why does abs(i - c) + abs(j - c) == c give the edge?")`,
   },
   {
@@ -512,13 +594,50 @@ g = Graph([0, 1, 2, 3, 4], [[0, 1], [0, 2], [1, 3], [2, 3], [3, 4]], false, {goo
 t = Tree([0, 1, 2, 3, 4], [[1, 2], [3], [], [4]], {start: 0}, null, null, "the BFS tree")`,
   },
   {
-    name: 'A plan as a roadmap, with where he stands',
-    source: `root = Visual("Your road to two pointers", [road, m])
+    name: 'How a new topic opens (backtracking)',
+    source: `root = Visual("Backtracking", [t])
+t = Topic("Try a choice, go deeper, take it back when it fails.", from, why, use, skip, cases, inside, cool, path, watch, tries, calls)
+from = ["1848: A chess puzzle asks for 8 queens on one board, none attacking another", "1950s: The mathematician D. H. Lehmer gives the method its name, backtrack"]
+why = {without: "2,097,150 letters: every word of 20 written out, then checked", with: "57,310 letters: a word stops at its first bb (both computed)"}
+use = ["You need all of them: every subset, order or path", "The answer is built one choice at a time", "A bad start shows early, so you can drop it"]
+skip = ["You only need a count or one best value: often DP", "Nothing can be dropped early and n is large"]
+cases = ["Sudoku: fill a cell, go on, erase it when stuck", "Mazes: walk in, turn round at a dead end", "Regex: try one way to match, then the next", "Timetables: place a class, move it when it clashes"]
+inside = ["The call stack: each call remembers which choice it was on", "One shared list: what a call adds, it must take out again", "Little memory: only the path you are on is kept, never the whole tree"]
+cool = ["92: ways to place the 8 queens, all found by this method (computed)", "27 minutes: in 2019 one regex that backtracked too much took Cloudflare down"]
+path = ["The template", "Watch it run", "Subsets", "Permutations", "N-Queens"]
+watch = ["The undo: forget it and one choice leaks into the next", "The base case: save a copy of the list there, then return", "Where the loop starts: at 0 you get the same set twice"]
+tries = Tree(["start", "a", "b", "aa", "ab", "ba", "bb"], [[1, 2], [3, 4], [5, 6]], null, {good: [3, 4, 5], bad: [6]}, null, "words of a and b, bb not allowed")
+calls = Calls(["go(cur=[])", "go(cur=[a])", "go(cur=[a, b])"], "three calls open, one list")`,
+  },
+  {
+    name: 'A plan as a map',
+    source: `root = Visual("Your road to two pointers", [road])
 road = Roadmap([a, b, c])
-a = Stage("Binary search, typed from memory", ["p0001-find-in-sorted", "p0002-first-and-last-sorted"], "Lowest mastery of what you have studied")
-b = Stage("Sorting, then one pass", null, "Two new problems: I build them when you get here")
-c = Stage("Two pointers")
-m = Compare(["bits", "arrays", "binary search"], [67, 19, 0], "mastery", "measured: gym stats, 14 Dec", 100)`,
+a = Stage("Binary search", ["p0001-find-in-sorted", "p0002-first-and-last-sorted"], "Typed from memory this time")
+b = Stage("Sorting", null, "Sort first, then one pass does the rest")
+c = Stage("Two pointers", null, "Both ends walk in: sorting makes it work")`,
+  },
+  {
+    name: 'A search space that shrinks, on a number line (the whole root of 30)',
+    source: `root = Visual("The whole root of 30, by halving", [walk])
+walk = Steps([s0, s1, s2, s3])
+s0 = Step("The answer is somewhere from 0 to 30", [NumberLine(0, 30, null, [{from: 0, to: 30, text: "could be any"}])])
+s1 = Step("15 x 15 is 225, too big: drop 15 and above", [NumberLine(0, 30, [{at: 15, name: "mid", mark: "bad"}], [{from: 0, to: 14, text: "left", mark: "now"}, {from: 15, to: 30, text: "too big", mark: "off"}]), q])
+q = Quiz("The range is 0 to 14 now. Which number do you try next?", ["7", "14", "1"], 0, "The middle: it throws away half whatever the answer is.", ["", "The end throws away one number at a time.", "The start throws away one number at a time."])
+s2 = Step("7 x 7 is 49, too big: drop 7 and above", [NumberLine(0, 30, [{at: 7, name: "mid", mark: "bad"}], [{from: 0, to: 6, text: "left", mark: "now"}, {from: 7, to: 30, text: "too big", mark: "off"}])])
+s3 = Step("5 x 5 is 25 and 6 x 6 is 36: the answer is 5", [NumberLine(0, 30, [{at: 5, name: "answer", mark: "good"}, {at: 6}], [{from: 6, to: 30, text: "too big", mark: "off"}])])`,
+  },
+  {
+    name: 'A recursion going in and coming back (factorial of 3)',
+    source: `root = Visual("factorial(3) goes in, then comes back", [walk])
+code = "int fact(int n) {\\n    if (n <= 1) return 1;\\n    return n * fact(n - 1);\\n}"
+walk = Steps([s0, s1, s2, s3, s4, s5], code)
+s0 = Step("fact(3) needs fact(2) first: it waits", [Calls(["fact(n=3)"])], 3)
+s1 = Step("fact(2) needs fact(1) first: it waits too", [Calls(["fact(n=3)", "fact(n=2)"])], 3)
+s2 = Step("n is 1: the base case, nothing left to ask", [Calls(["fact(n=3)", "fact(n=2)", "fact(n=1)"])], 2)
+s3 = Step("fact(1) comes back with 1", [Calls(["fact(n=3)", "fact(n=2)", "fact(n=1) -> 1"])], 2)
+s4 = Step("fact(2) can finish: 2 x 1 is 2", [Calls(["fact(n=3)", "fact(n=2) -> 2"])], 3)
+s5 = Step("fact(3) can finish: 3 x 2 is 6", [Calls(["fact(n=3) -> 6"])], 3)`,
   },
   {
     name: 'The real things of a problem, moved by the code (Tower of Hanoi, 2 disks)',
@@ -540,7 +659,17 @@ export function visualHelp(): string {
   return [
     'VISUALS: a drawing is a fenced block whose language is `visual`, inside any markdown file of the gym.',
     '',
-    'WHICH PART: if the problem is about things you could point at (disks, jugs, people, a robot, coins), draw those things with Scene and let the code move them. A table of variables alone is a dry run, not a picture. Add Calls for a recursion and Vars for the few values that decide. If the code walks an array, a grid, a tree, a graph or a list, use that part.',
+    'WHICH PART (he reads this tired: one picture, one sentence, one button. Ask what he would draw on paper)',
+    '- a topic he has not met: Topic, before any template or problem.',
+    '- what comes next, an order to learn things: Roadmap. Nothing else beside it.',
+    '- things you could point at (disks, jugs, people, a robot, coins): Scene, moved by the code.',
+    '- a recursion: Calls, going in and coming back with values. All its branches at once: Tree.',
+    '- a range that shrinks, intervals, gaps, a distance: NumberLine.',
+    '- code that walks an array, a grid, a tree, a graph, a list: Arr, Grid, Tree, Graph, List.',
+    '- one operation on bits: Bits.   the one thing he must predict: Quiz, before the step that answers it.',
+    '- Vars only beside a picture, for the one to four values that decide. Alone it is a dry run, not a picture.',
+    '- Compare only when the size of real numbers is the point. Never his mastery, scores or progress.',
+    '- Two drawings in a row should not look the same: for the next idea try the part that fits it better, not the one you used last.',
     '',
     'THE LANGUAGE (OpenUI Lang)',
     '- One statement per line: `name = Component(arg, arg)` or `name = [values]`. The first line is `root = Visual(...)`.',
@@ -561,7 +690,8 @@ export function visualHelp(): string {
     'LIMITS',
     `- Arr at most ${LIMITS.cells} cells, Grid ${LIMITS.gridRows} rows, Bits ${LIMITS.bits} bits, Steps 2 to ${LIMITS.steps} steps, a caption ${LIMITS.caption} characters, a title ${LIMITS.title}, Quiz 2 to ${LIMITS.options} options, Compare 2 to ${LIMITS.bars} bars, Roadmap 2 to ${LIMITS.stages} stages of at most ${LIMITS.stageProblems} problems.`,
     `- Tree at most ${LIMITS.treeNodes} nodes, Graph ${LIMITS.graphNodes} nodes and ${LIMITS.graphEdges} edges, List ${LIMITS.listNodes} nodes; a node's value, name or weight at most ${LIMITS.node} characters.`,
-    `- Scene at most ${LIMITS.sceneSide} units a side and ${LIMITS.sceneItems} items with the ground, the same size in every step; Calls ${LIMITS.calls} deep, ${LIMITS.call} characters each.`,
+    `- Scene at most ${LIMITS.sceneSide} units a side and ${LIMITS.sceneItems} items with the ground, the same size in every step; Calls ${LIMITS.calls} deep, ${LIMITS.call} characters each; NumberLine ${LIMITS.linePoints} points and ${LIMITS.lineSpans} spans, a name ${LIMITS.lineText} characters.`,
+    `- Topic: what ${TOPIC_WHAT} characters, ${Object.entries(TOPIC).map(([k, t]) => `${k} ${t.n[0]} to ${t.n[1]} lines of ${t.lead ? `${t.lead} + ` : ''}${t.rest}`).join(', ')} ("bold words" + rest).`,
     '',
     ...EXAMPLES.flatMap((e) => [`EXAMPLE: ${e.name}`, '```visual', e.source, '```', '']),
     'After writing: `gym check-visual <file>` must print OK before you tell him.',

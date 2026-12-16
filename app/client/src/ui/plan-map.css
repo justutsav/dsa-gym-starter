@@ -1,0 +1,37 @@
+/* The plan's map (PlanMap) and the panel around it (shell/PlanPanel). Blue = walked, chalk = here, grey = still to come. */
+.pmap { position: relative; min-width: 0; }
+.pmap ol { margin: 0; padding: 0; list-style: none; }
+.pmap li { position: absolute; width: calc(var(--pmap-cell) - 10px); margin-left: calc((var(--pmap-cell) - 10px) / -2); }
+.pmap-path { position: absolute; inset: 0; overflow: visible; fill: none; stroke: var(--line-strong); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 9; }
+.pmap-path .is-walked { stroke: var(--heat-2); stroke-dasharray: none; }
+.pmap[data-look=metro] .pmap-path { stroke-width: 6; stroke-dasharray: none; }
+.pmap[data-look=stairs] .pmap-path { stroke-dasharray: none; }
+.pmap-stop { display: grid; justify-items: center; align-content: start; gap: 5px; width: 100%; min-height: 44px; margin-top: -16px; padding: 0 0 4px; border-radius: var(--r-control); color: var(--text-2); font-size: var(--fs-body); line-height: 1.25; text-align: center; }
+button.pmap-stop { cursor: pointer; }
+.pmap-mark { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border: 3px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--text-3); transition: transform var(--t-fast) var(--ease); }
+.pmap[data-look=stairs] .pmap-mark { border-radius: var(--r-control); }
+.pmap-mark svg { width: 15px; height: 15px; stroke-width: 2.6; }
+button.pmap-stop:hover .pmap-mark { transform: scale(1.12); }
+button.pmap-stop:hover .pmap-name { color: var(--text); }
+.pmap-stop.is-done .pmap-mark { border-color: var(--heat-2); background: var(--heat-2); color: var(--text); }
+.pmap-stop.is-now .pmap-mark { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 5px var(--surface), 0 0 0 6px var(--accent); }
+.pmap-stop.is-now .pmap-mark i { width: 10px; height: 10px; border-radius: 50%; background: var(--accent-ink); }
+.pmap-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; margin-top: 4px; }
+.pmap-stop:not(button) .pmap-name { -webkit-line-clamp: 3; } /* a small map has no dots under the name */
+.pmap-stop.is-now .pmap-name { color: var(--text); font-weight: 600; }
+.pmap-stop[aria-pressed=true] .pmap-name { color: var(--text); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 4px; }
+.pmap-here { color: var(--text-2); font-size: var(--fs-label); }
+.pmap-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding-top: 2px; }
+.pmap-dots i { width: 8px; height: 8px; border: 1.5px solid var(--text-3); border-radius: 50%; }
+.pmap-dots i.is-done { border-color: var(--heat-3); background: var(--heat-3); }
+
+.planp { display: grid; grid-template-columns: minmax(250px, 320px) minmax(0, 1fr); gap: 8px 32px; flex: none; padding: 18px 20px 16px; }
+.planp-now { display: grid; align-content: start; justify-items: start; gap: 10px; }
+.planp-now h2 { font-size: var(--fs-object); font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.planp-why { color: var(--text-2); line-height: 1.45; }
+.planp .btn { margin-top: 4px; }
+.planp-stage { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-label); }
+.planp-stage b { margin-right: 4px; color: var(--text); font-weight: 600; }
+.planp-stage .chip-problem.is-done { color: var(--text-3); }
+.planp-stage .chip-problem svg { width: 12px; height: 12px; color: var(--heat-3); }
+@container view (max-width: 860px) { .planp { grid-template-columns: minmax(0, 1fr); } }

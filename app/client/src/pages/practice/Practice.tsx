@@ -3,6 +3,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
+import type { SignIn } from '../../../../shared/leetcode';
 import type { Boot } from '../../App';
 import { usePane } from '../../shell/layout';
 import { ViewHeader } from '../../shell/ViewHeader';
@@ -45,6 +46,7 @@ export function Practice({ boot, problemId, visible, dataVersion, onOpened, onCh
   const [tagsFor, setTagsFor] = useState<string | null>(null);
   const [busy, setBusy] = useState<'' | 'run' | 'submit'>('');
   const [error, setError] = useState('');
+  const [signIn, setSignIn] = useState<SignIn>();
   const [consoleTab, setConsoleTab] = useState<ConsoleTab>('tests');
   const [custom, setCustom] = useState('');
   const [saved, setSaved] = useState<SaveState>('saved');
@@ -172,7 +174,7 @@ export function Practice({ boot, problemId, visible, dataVersion, onOpened, onCh
           onChanged();
         }
       },
-      (e) => setError(e.message),
+      (e) => { setError(e.message); setSignIn(e.signIn); },
     ).finally(() => setBusy(''));
   }, [busy, consoleTab, custom, onChanged, setConsoleOpen]);
 
@@ -300,8 +302,10 @@ export function Practice({ boot, problemId, visible, dataVersion, onOpened, onCh
   // Next, once this problem is solved or given up: the first problem after it that he has still to solve, else the nearest one before it
   const toSolve = (r: Boot['problems'][number]) => r.status === 'new' || r.status === 'attempted';
   const at = boot.problems.findIndex((r) => r.id === meta.id);
-  const next = at < 0 || toSolve(boot.problems[at]) ? undefined
-    : boot.problems.slice(at + 1).find(toSolve) ?? boot.problems.slice(0, at).reverse().find(toSolve);
+  // the plan first: its problem to do now, once this one is done (a problem he was shown and has to do again is not)
+  const redo = boot.plan?.stages.some((s) => s.problems.some((x) => x.id === meta.id && !x.done));
+  const next = at < 0 || toSolve(boot.problems[at]) || redo ? undefined
+    : boot.problems.find((r) => r.id === boot.plan?.now) ?? boot.problems.slice(at + 1).find(toSolve) ?? boot.problems.slice(0, at).reverse().find(toSolve);
   const dragProblem = (d: number) => { setProblemOpen(true); setProblemW((w) => Math.round((w ?? problemRef.current?.getBoundingClientRect().width ?? 400) + d)); };
   // the pointer: the panel's edge follows it; dragged to under half of the panel's floor (220px) the panel hides, and comes back the same way
   const dragProblemTo = (x: number) => {
@@ -382,7 +386,7 @@ export function Practice({ boot, problemId, visible, dataVersion, onOpened, onCh
         </section>
         <Divider vertical={!side} label="Resize the console" onDrag={side ? dragSide : dragConsole} onDragTo={side ? undefined : dragConsoleTo} />
         <div className="console-slot" ref={consoleRef}>
-          <Console result={result} busy={busy} error={error} reveal={reveal} revealCost={boot.settings.scoring?.revealPenalty ?? 5} samples={p.samples}
+          <Console result={result} busy={busy} error={error} signIn={signIn} reveal={reveal} revealCost={boot.settings.scoring?.revealPenalty ?? 5} samples={p.samples}
             open={consoleOpen} onOpen={setConsoleOpen} right={side} roomy={roomy} onRight={(r) => { setConsoleRight(r); if (r) setConsoleOpen(true); }} tab={consoleTab} onTab={setConsoleTab} custom={custom} onCustom={setCustom} onReveal={doReveal}
             params={meta.source ? meta.source.fn?.params.map((x) => x.name) ?? [] : undefined} samplesOf={meta.origin?.site}
             debug={<DebugPane debug={debug} hasBreakpoints={breakpoints.length > 0} onAction={debugAction} onFrame={debugFrame} onEval={debugEval} />} />

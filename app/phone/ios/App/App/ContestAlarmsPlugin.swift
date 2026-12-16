@@ -14,11 +14,14 @@ class MainViewController: CAPBridgeViewController {
 class ContestAlarmsPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerProtocol {
     let identifier = "ContestAlarmsPlugin"
     let jsName = "ContestAlarms"
-    let pluginMethods: [CAPPluginMethod] = ["state", "refresh", "set", "test", "allowNotify", "allowFullScreen"]
+    let pluginMethods: [CAPPluginMethod] = ["state", "refresh", "set", "allowNotify", "allowFullScreen"]
         .map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
     override func load() {
         bridge?.notificationRouter.localNotificationHandler = self
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-ring-test") { Task { await Contests.test() } }
+        #endif
     }
 
     /// Books too: permission may have been given in iOS Settings since the last look
@@ -33,9 +36,8 @@ class ContestAlarmsPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerProto
     /// Any of alarms.ts `Prefs`. A value that is not allowed is ignored.
     @objc func set(_ call: CAPPluginCall) {
         let d = Contests.store
-        for k in ["on", "ratedOnly"] { if let v = call.getBool(k) { d.set(v, forKey: k) } }
+        for k in ["on", "notif", "morningOn", "ratedOnly"] { if let v = call.getBool(k) { d.set(v, forKey: k) } }
         for (k, allowed) in Contests.allowed { if let v = call.getInt(k), allowed.contains(v) { d.set(v, forKey: k) } }
-        if let v = call.getString("style"), v == "alarm" || v == "notify" { d.set(v, forKey: "style") }
         if let v = call.getArray("off") as? [String] { d.set(v, forKey: "off") }
         if let v = call.getArray("muted") as? [String] {
             // keep only contests still listed, so the list of muted ones does not grow for ever
@@ -45,15 +47,11 @@ class ContestAlarmsPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerProto
         state(call)
     }
 
-    @objc func test(_ call: CAPPluginCall) {
-        Task { await Contests.test(); call.resolve(await state()) }
-    }
-
-    /// iOS asks once for alarms and once for notifications (the morning list, heads-ups); after a no, only its Settings can change it
+    /// iOS asks once for alarms and once for notifications; after a no, only its Settings can change it
     @objc func allowNotify(_ call: CAPPluginCall) {
         Task {
             var refused = false
-            if #available(iOS 26.0, *), Contests.style == "alarm", !RealAlarm.allowed {
+            if #available(iOS 26.0, *), Contests.on, !RealAlarm.allowed {
                 refused = !(await RealAlarm.ask())
             }
             let center = UNUserNotificationCenter.current()
@@ -79,14 +77,12 @@ class ContestAlarmsPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerProto
         var real = false, rings = notes
         if #available(iOS 26.0, *) {
             real = true
-            if Contests.style == "alarm" { rings = RealAlarm.allowed }
+            if Contests.on { rings = RealAlarm.allowed }
         }
-        var next: Any = NSNull()
-        if let c = Contests.wanted().first { next = ["name": c.name, "at": c.start - Contests.lead] as [String: Any] }
         var o: [String: Any] = [
             "at": s.at.map { $0 as Any } ?? NSNull(), "errors": s.errors, "list": s.list.map(\.json),
-            "on": Contests.on, "off": Contests.off, "muted": Contests.muted, "ratedOnly": Contests.ratedOnly, "style": Contests.style,
-            "next": next, "perms": ["notify": rings, "fullScreen": true], "ios": ["alarms": real, "notes": notes],
+            "on": Contests.on, "off": Contests.off, "muted": Contests.muted, "ratedOnly": Contests.ratedOnly,
+            "notif": Contests.notif, "morningOn": Contests.morningOn, "h12": Contests.h12, "perms": ["notify": rings, "fullScreen": true], "ios": ["alarms": real, "notes": notes],
         ]
         for k in Contests.allowed.keys { o[k] = Contests.choice(k) }
         return o

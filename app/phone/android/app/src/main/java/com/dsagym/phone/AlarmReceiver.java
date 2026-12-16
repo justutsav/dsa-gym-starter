@@ -33,7 +33,7 @@ public class AlarmReceiver extends BroadcastReceiver {
     static final String CHANNEL = "contest-alarm-1";
     /** the morning list and the heads-up (Contests.notes) */
     static final String NOTE = "com.dsagym.phone.NOTE";
-    /** the quiet ones and the "Notification" style: the default notification sound, never the alarm channel */
+    /** the heads-ups and the morning list: the default notification sound, never the alarm channel */
     static final String NOTES = "contest-notes-1";
     private static final int MORNING_ID = 7201;
 
@@ -73,11 +73,11 @@ public class AlarmReceiver extends BroadcastReceiver {
         nm.createNotificationChannel(ch);
     }
 
+    /** made on every call: Android then takes the new words (the importance he set stays) */
     static void notesChannel(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        if (nm.getNotificationChannel(NOTES) != null) return;
         NotificationChannel ch = new NotificationChannel(NOTES, "Contest reminders", NotificationManager.IMPORTANCE_DEFAULT);
-        ch.setDescription("The morning list, heads-ups, and reminders in the Notification style");
+        ch.setDescription("The notification before each contest, and the morning list");
         nm.createNotificationChannel(ch);
     }
 
@@ -88,16 +88,12 @@ public class AlarmReceiver extends BroadcastReceiver {
         return PendingIntent.getActivity(c, code, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    /** "Platform · starts 20:00" */
-    private static String startsLine(JSONObject x) {
-        return Contests.platformName(x.optString("platform")) + " · starts " + Contests.hhmm(x.optLong("start"));
+    /** "Platform · starts 20:00", or "8:00 PM" on a 12-hour phone */
+    private static String startsLine(Context c, JSONObject x) {
+        return Contests.platformName(x.optString("platform")) + " · starts " + Contests.hhmm(c, x.optLong("start"));
     }
 
     static void ring(Context c, JSONObject x) {
-        if ("notify".equals(Contests.style(c))) {
-            remind(c, x);
-            return;
-        }
         channel(c);
         String key = Contests.key(x);
         long start = x.optLong("start");
@@ -111,7 +107,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             .setSmallIcon(R.drawable.ic_stat_alarm)
             .setColor(0xFFF4F1EA)
             .setContentTitle(x.optString("name"))
-            .setContentText(startsLine(x))
+            .setContentText(startsLine(c, x))
             .setCategory(Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setFullScreenIntent(fullScreen, true)
@@ -131,26 +127,7 @@ public class AlarmReceiver extends BroadcastReceiver {
         Log.i(Contests.TAG, "ringing " + key);
     }
 
-    /** the "Notification" style: one normal notification with the default sound; a tap opens the contest page */
-    private static void remind(Context c, JSONObject x) {
-        notesChannel(c);
-        String key = Contests.key(x);
-        Notification n = new Notification.Builder(c, NOTES)
-            .setSmallIcon(R.drawable.ic_stat_alarm)
-            .setColor(0xFFF4F1EA)
-            .setContentTitle(x.optString("name"))
-            .setContentText(startsLine(x))
-            .setCategory(Notification.CATEGORY_REMINDER)
-            .setContentIntent(opener(c, x.optString("url"), 0))
-            .setAutoCancel(true)
-            .setWhen(x.optLong("start"))
-            .setShowWhen(true)
-            .build();
-        c.getSystemService(NotificationManager.class).notify(key.hashCode(), n);
-        Log.i(Contests.TAG, "reminded " + key);
-    }
-
-    /** The morning list (today's followed contests, nothing on a day without one) or a quiet heads-up; then book the next. */
+    /** The morning list (today's followed contests, nothing on a day without one) or a heads-up; then book the next. */
     private static void note(Context c, Intent i) {
         notesChannel(c);
         NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -168,7 +145,7 @@ public class AlarmReceiver extends BroadcastReceiver {
                 Notification.InboxStyle lines = new Notification.InboxStyle();
                 StringBuilder one = new StringBuilder();
                 for (JSONObject x : today) {
-                    String line = Contests.hhmm(x.optLong("start")) + "  " + x.optString("name");
+                    String line = Contests.hhmm(c, x.optLong("start")) + "  " + x.optString("name");
                     lines.addLine(line);
                     if (one.length() > 0) one.append(" · ");
                     one.append(line);
@@ -194,14 +171,11 @@ public class AlarmReceiver extends BroadcastReceiver {
                     .setSmallIcon(R.drawable.ic_stat_alarm)
                     .setColor(0xFFF4F1EA)
                     .setContentTitle(x.optString("name"))
-                    .setContentText(startsLine(x) + " · in " + Contests.span(start - System.currentTimeMillis()))
+                    .setContentText(startsLine(c, x) + " · in " + Contests.span(start - System.currentTimeMillis()))
                     .setCategory(Notification.CATEGORY_REMINDER)
                     .setContentIntent(opener(c, x.optString("url"), 1))
                     .setAutoCancel(true)
                     .setOnlyAlertOnce(true)
-                    // quiet: in the shade, no sound or buzz (the channel's sound plays for the others)
-                    .setGroup("heads/" + Contests.key(x))
-                    .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
                     .setTimeoutAfter(Math.max(1, start - System.currentTimeMillis()))
                     .build());
                 Log.i(Contests.TAG, "heads-up " + Contests.key(x));

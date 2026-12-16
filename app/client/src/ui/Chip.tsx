@@ -83,11 +83,11 @@ export function Score({ value }: { value: number | null }) {
   );
 }
 
-/** Preview: marks a problem that comes from LeetCode (its number, and its difficulty when asked). */
+/** Marks a problem that comes from LeetCode, with its difficulty when asked; its number is in the tooltip only (owner, 2026-12-16: only names matter). */
 export function LcMark({ num, difficulty }: { num: string; difficulty?: string }) {
   return (
     <span className="lc-mark" data-tip={`LeetCode ${num}${difficulty ? ` · ${difficulty}` : ''}`}>
-      <PlatformIcon id="leetcode" /><span className="num">{num}</span>{difficulty && <span className={`lc-diff lc-${difficulty.toLowerCase()}`}>{difficulty}</span>}
+      <PlatformIcon id="leetcode" />{difficulty && <span className={`lc-diff lc-${difficulty.toLowerCase()}`}>{difficulty}</span>}
     </span>
   );
 }

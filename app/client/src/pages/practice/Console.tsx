@@ -2,8 +2,10 @@
 // (a line diff), or the custom input box. It shrinks to its bar: the verdict and one mark per test.
 import type React from 'react';
 import { useEffect, useState } from 'react';
-import { Button, IconButton, Verdict } from '../../ui';
-import { AlarmClock, Check, ChevronDown, ChevronUp, CircleAlert, Eye, Info, Loader, Lock, Minus, PanelBottom, PanelRight, Play, SquareCode, TriangleAlert, X } from '../../ui/icons';
+import { Button, IconButton, toast, Verdict } from '../../ui';
+import { AlarmClock, Check, ChevronDown, ChevronUp, CircleAlert, ExternalLink, Eye, Info, Loader, Lock, Minus, PanelBottom, PanelRight, Play, SquareCode, TriangleAlert, X } from '../../ui/icons';
+import { api } from '../../api';
+import type { SignIn } from '../../../../shared/leetcode';
 import type { Diagnostic } from './Editor';
 import type { Sample } from './ProblemPanel';
 
@@ -13,9 +15,9 @@ export interface Result {
   verdict: string; compiled: boolean; diagnostics: Diagnostic[]; compileOutput: string; passed: number; total: number;
   maxTimeMs: number; sanitizer?: string; tests: TestRow[]; n?: number;
   inputs?: Record<string, { input: string; expected: string }>;
-  custom?: TestRow & { expected?: string; lcError?: string }; // a LeetCode problem: LeetCode's own answer for the custom input
+  custom?: TestRow & { expected?: string; lcError?: string; lcSignIn?: SignIn }; // a LeetCode problem: LeetCode's own answer for the custom input
   notice?: string; // a LeetCode problem Run on this laptop cannot judge yet
-  lc?: { runtime?: string; runtimePercentile?: number }; // an accepted LeetCode Submit
+  lc?: { id: string; runtime?: string; runtimePercentile?: number; memory?: string; memoryPercentile?: number }; // a LeetCode Submit
 }
 export interface Reveal { name: string; status: string; detail?: string; input: string; expected: string; got: string; sanitizer?: string }
 export type ConsoleTab = 'tests' | 'custom' | 'debug';
@@ -59,13 +61,18 @@ function Diff({ expected, got, failed, label = 'Expected' }: { expected: string;
   );
 }
 
+/** Opens LeetCode's sign-in page in the browser the gym reads the login from. */
+export const OpenLeetCode = ({ to }: { to: SignIn }) => (
+  <Button variant="primary" icon={ExternalLink} data-action="lc-login" onClick={() => void api('POST', 'leetcode-login', to).catch((e) => toast({ tone: 'error', message: e.message }))}>{to.name ? `Sign in to LeetCode in ${to.name}` : 'Sign in to LeetCode'}</Button>
+);
+
 function Extra({ label, text, wrap }: { label: string; text?: string; wrap?: boolean }) {
   if (!text) return null;
   return <div className="io-extra"><span className="io-label">{label}</span><pre className={wrap ? 'io-wrap' : undefined}>{text}</pre></div>;
 }
 
 interface Props {
-  result: Result | null; busy: '' | 'run' | 'submit'; error: string; reveal: Reveal | null; revealCost: number; samples: Sample[];
+  result: Result | null; busy: '' | 'run' | 'submit'; error: string; signIn?: SignIn; reveal: Reveal | null; revealCost: number; samples: Sample[];
   open: boolean; onOpen(open: boolean): void; right: boolean; roomy: boolean; onRight(right: boolean): void; tab: ConsoleTab; onTab(t: ConsoleTab): void;
   custom: string; onCustom(text: string): void; onReveal(): void;
   samplesOf?: string; // a problem from another site (its name): the gym has that page's samples only, so Submit is no verdict
@@ -73,7 +80,7 @@ interface Props {
   debug: React.ReactNode; // the Debug tab (DebugPane)
 }
 
-export function Console({ result, busy, error, reveal, revealCost, samples, open, onOpen, right, roomy, onRight, tab, onTab, custom, onCustom, onReveal, params, samplesOf, debug }: Props) {
+export function Console({ result, busy, error, signIn, reveal, revealCost, samples, open, onOpen, right, roomy, onRight, tab, onTab, custom, onCustom, onReveal, params, samplesOf, debug }: Props) {
   const tests = result?.compiled ? result.tests : [];
   const failing = tests.find((t) => t.status !== 'pass');
   const [sel, setSel] = useState<string | null>(null);
@@ -113,7 +120,7 @@ export function Console({ result, busy, error, reveal, revealCost, samples, open
           ? <span className="vband-count num">{result.passed} of {result.total} {result.kind === 'run' || samplesOf ? 'samples ' : ''}passed</span>
           : <span className="vband-count num">{errors} error{errors === 1 ? '' : 's'}</span>}
         {samplesOf && result.kind !== 'run' && result.verdict === 'AC' && <span className="vband-count" data-samples-only data-tip="The gym has only the samples of that page: this is not counted as solved">Submit on {samplesOf} for the verdict</span>}
-        {result.lc?.runtime && <span className="vband-count num" data-tip="LeetCode's runtime for this submission">{result.lc.runtime}{result.lc.runtimePercentile !== undefined ? ` · beats ${result.lc.runtimePercentile}%` : ''}</span>}
+        {result.lc?.runtime && !(open && result.verdict === 'AC') && <span className="vband-count num" data-tip="LeetCode's runtime for this submission">{result.lc.runtime}{result.lc.runtimePercentile !== undefined ? ` · beats ${result.lc.runtimePercentile}%` : ''}</span>}
         {!open && tests.length > 0 && (
           <span className="tmarks">{tests.map((x) => {
             const Icon = MARK[x.status] ?? X;
@@ -187,21 +194,44 @@ export function Console({ result, busy, error, reveal, revealCost, samples, open
                 </div>
               )}
               <Extra label="LeetCode" text={result?.custom?.lcError} wrap />
+              {result?.custom?.lcSignIn && <OpenLeetCode to={result.custom.lcSignIn} />}
               <Extra label="Your prints" text={result?.custom?.prints} />
               <Extra label="stderr" text={result?.custom?.stderr} />
             </div>
           ) : result?.notice ? (
             <div className="io io-1"><div><span className="io-label">Run on this laptop</span><pre className="io-wrap">{result.notice}</pre></div></div>
           ) : error ? (
-            <div className="io io-1"><div><span className="io-label">{errorRest ? 'What to do' : 'Error'}</span><pre className="io-wrap">{errorRest || error}</pre></div></div>
+            <div className="io io-1"><div><span className="io-label">{errorRest ? 'What to do' : 'Error'}</span><pre className="io-wrap">{errorRest || error}</pre>{signIn && <OpenLeetCode to={signIn} />}</div></div>
           ) : result && !result.compiled ? (
             <div className="io io-1"><div><span className="io-label">Compiler</span><pre>{result.compileOutput}</pre></div></div>
-          ) : t ? (
+          ) : result?.lc?.runtime && result.verdict === 'AC' ? <Standing lc={result.lc} /> : t ? (
             <TestIo t={t} result={result!} reveal={reveal} samples={samples} canReveal={canReveal && t === failing} revealCost={revealCost} onReveal={onReveal} params={params} />
           ) : null}
         </>
       )}
     </section>
+  );
+}
+
+/** Where an accepted answer stands among everyone's. Only what LeetCode sends with the verdict is drawn: the gym asks it for
+ *  nothing more (its terms forbid scraping, and robots.txt closes /submissions), so the bar chart stays on its own page. */
+function Standing({ lc }: { lc: NonNullable<Result['lc']> }) {
+  const row = (name: string, value?: string, beats?: number) => value && (
+    <div className="stand">
+      <span className="io-label">{name}</span>
+      <b className="num">{value}</b>
+      {beats !== undefined && <>
+        <span className="stand-say">beats <b className="num">{beats}%</b></span>
+        <span className="stand-line" role="img" aria-label={`${name} ${value}, better than ${beats} of 100 answers`}><i style={{ width: `${beats}%` }} /><em style={{ left: `${beats}%` }}>You</em></span>
+      </>}
+    </div>
+  );
+  return (
+    <div className="stands">
+      {row('Runtime', lc.runtime, lc.runtimePercentile)}
+      {row('Memory', lc.memory, lc.memoryPercentile)}
+      <Button size="sm" icon={ExternalLink} onClick={() => void api('POST', 'open-external', { url: `https://leetcode.com/submissions/detail/${lc.id}/` }).catch((e) => toast({ tone: 'error', message: e.message }))}>Chart on LeetCode</Button>
+    </div>
   );
 }
 

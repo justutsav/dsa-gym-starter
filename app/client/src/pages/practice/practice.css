@@ -123,7 +123,7 @@
 .console-bar { align-self: flex-start; }
 /* Next: the console's bottom right corner; beside the bar when the console is only its bar */
 .pr-next { position: absolute; right: 12px; bottom: 12px; z-index: 2; }
-.work.is-shut .pr-next { position: static; align-self: center; margin-left: 8px; }
+.console-bar + .pr-next { position: static; align-self: center; margin-left: 8px; }
 .console { flex: 1; display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 10px; min-height: 0; overflow: hidden; }
 .console-bar { grid-template-rows: auto; }
 .vband { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 42px; padding: 4px 8px 4px 6px; border-radius: var(--r-panel) var(--r-panel) 0 0; min-width: 0; }
@@ -210,3 +210,15 @@
 .debug-name { color: var(--tk-kw); }
 .debug-eval { display: block; width: calc(100% - 12px); margin: 4px 6px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-cell); background: var(--surface); color: var(--text); font: var(--fs-code) var(--mono); }
 .debug-eval:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+/* an accepted LeetCode answer among everyone's: the share it beats, and "You" where it stands */
+.stands { display: grid; padding: 0 10px 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; justify-items: start; }
+.stand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; width: 100%; padding: 4px 14px 14px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--code-bg); }
+.stand .io-label { flex: 1 0 100%; padding: 4px 0 0; }
+.stand > b { font-size: var(--fs-object); font-weight: 600; }
+.stand-say { color: var(--text-2); }
+.stand-line { position: relative; flex: 1 0 100%; height: 6px; margin: 26px 0 4px; border-radius: var(--r-bar); background: var(--heat-0); box-shadow: inset 0 0 0 1px var(--line); }
+.stand-line i { position: absolute; inset: 0 auto 0 0; border-radius: var(--r-bar); background: var(--heat-3); }
+.stand-line em { position: absolute; bottom: 10px; padding: 1px 6px; border-radius: var(--r-chip); background: var(--accent); color: var(--on-accent); font-size: var(--fs-meta); font-style: normal; font-weight: 600; transform: translateX(-50%); }
+.stand-line em::after { content: ''; position: absolute; top: 100%; left: 50%; border: 4px solid transparent; border-top-color: var(--accent); border-bottom: 0; transform: translateX(-50%); }
+.io .btn[data-action=lc-login] { margin: 2px 10px 10px; }
+@container (max-width: 520px) { .stands { grid-template-columns: minmax(0, 1fr); } }

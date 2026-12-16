@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { APP_DIR, P } from '../shared/store';
 import { EXAMPLES, SPECS, bitWidth, bitsOf, cellsOf, checkVisual, checkVisualFile, rowsOf, visualBlocks, visualHelp } from '../shared/visual';
-import { graphLayout, listLayout, treeLayout } from '../shared/visual-layout';
+import { graphLayout, lanes, listLayout, treeLayout } from '../shared/visual-layout';
 import { listVisuals, visualsStamp } from '../shared/visuals';
 
 const ok = (src: string) => assert.deepEqual(checkVisual(src), []);
@@ -224,6 +224,10 @@ test('visual layout: the same input draws the same picture, and no two nodes ove
   // a lone child keeps its side: a right child stands right of its parent, a left child left
   const side = treeLayout({ values: [1, 2, 3], children: [[null, 1], [2, null]] });
   assert.ok(side.nodes[1].x > side.nodes[0].x && side.nodes[2].x < side.nodes[1].x, JSON.stringify(side.nodes));
+  // a narrow dock gets less air, and a wide word at the root costs the leaves nothing
+  const words = { values: ['beginning', 'a', 'b', 'aa', 'ab', 'ba', 'bb'], children: [[1, 2], [3, 4], [5, 6]] };
+  const tight = treeLayout(words, 4);
+  assert.ok(apart(tight) && inside(tight) && tight.w < treeLayout(words).w && tight.w < 4 * tight.nodes[0].w, `${tight.w}`);
   const g = { nodes: Array.from({ length: 12 }, (_, i) => i), edges: [[0, 6, 5], [6, 0, 2]], directed: true };
   const circle = graphLayout(g);
   assert.deepEqual(graphLayout(g), circle);
@@ -269,4 +273,43 @@ test('visual: a call stack has a call in it and stays shallow', () => {
   ok(calls('"solve(2, A, B)", "solve(1, A, C)"'));
   fails(calls(''), /calls is empty/);
   fails(calls(Array(9).fill('"f()"').join(', ')), /9 calls deep/);
+});
+
+test('visual: a number line keeps its points and spans on the line', () => {
+  const line = (a: string) => checkVisual(`root = Visual("t", [n])\nn = NumberLine(${a})`);
+  assert.deepEqual(line('0, 30, [{at: 15, name: "mid", mark: "bad"}], [{from: 0, to: 14, text: "left", mark: "now"}]'), []);
+  assert.match(line('5, 5, [{at: 5}]').join(), /min must be smaller/);
+  assert.match(line('0, 10, [{at: 11}]').join(), /a point is 11, outside the line from 0 to 10/);
+  assert.match(line('0, 10, null, [{from: 6, to: 2}]').join(), /from comes first/);
+  assert.match(line('0, 10').join(), /nothing to show/);
+});
+
+test('visual: pieces that would touch stand in different rows', () => {
+  assert.deepEqual(lanes([[0, 10], [5, 20], [30, 40]]), [0, 1, 0]);
+  assert.deepEqual(lanes([[0, 10], [10, 20]], 0), [0, 0], 'the thrown-away half stands beside what is left, not over it');
+});
+
+test('visual: check-visual refuses what a tired student cannot use, the page still draws it', () => {
+  const md = (src: string) => '# t\n\n```visual\n' + src + '\n```\n';
+  const says = (src: string) => { assert.deepEqual(checkVisual(src), [], 'it draws'); return checkVisualFile(md(src)).problems.join('\n'); };
+  assert.match(says('root = Visual("t", [v])\nv = Vars({"1st": "p0023 Fibonacci"})'), /shows him the id p0023/);
+  assert.match(says('root = Visual("t", [c])\nc = Compare(["bits", "arrays"], [67, 19], "mastery")'), /draw a Roadmap/);
+  assert.match(says('root = Visual("t", [w])\nw = Steps([a, b])\na = Step("one", [Vars({x: 1})])\nb = Step("two", [Vars({x: 2})])'), /only Vars/);
+  assert.equal(says('root = Visual("t", [r])\nr = Roadmap([a, b])\na = Stage("Recursion", ["p0023-fibonacci-number"])\nb = Stage("Sorting")'), '', 'a stage names its problems by id');
+});
+
+test('visual: the opening of a topic is short lines only, each screen with its own number of them', () => {
+  const opening = EXAMPLES.find((e) => /new topic opens/.test(e.name))!.source;
+  const but = (from: string | RegExp, to: string) => {
+    const out = opening.replace(from, to);
+    assert.notEqual(out, opening, `nothing to replace: ${from}`);
+    return out;
+  };
+  ok(opening);
+  fails(but('The undo: forget it', `The undo: ${'forget it and '.repeat(8)}`), /watch, line 1 is \d+ characters: at most 84, one short line/);
+  fails(but('Sudoku: fill', 'Sudoku, fill'), /cases, line 1 has no bold words/);
+  fails(but('1848: A chess', 'In the year 1848: A chess'), /from, line 1: the part before ": " is 16 characters: at most 10/);
+  fails(but(/use = \[.*\]/, 'use = ["You need all of them"]'), /use has 1 line: from 2 to 4/);
+  fails(but(', with: "57,310 letters: a word stops at its first bb (both computed)"', ', with: ""'), /why, line 2 (has no bold words|is empty)/);
+  fails(but('Try a choice, go deeper', `${'Try a choice, go deeper, '.repeat(4)}`), /what is \d+ characters: at most 80/);
 });

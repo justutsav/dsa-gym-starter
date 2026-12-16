@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.text.format.DateFormat;
 import android.util.Log;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -42,18 +43,35 @@ final class Contests {
     static final int[] LEADS = { 5, 10, 15, 30, 60 };
     static final int[] SNOOZES = { 5, 10, 15 };
     static final int[] RINGS = { 1, 5, 10 };
-    static final int[] MORNINGS = { 0, 7, 8, 9 }; // hour of the morning list, 0 = off
-    static final int[] HEADS = { 0, 30, 60, 120 }; // minutes before the start, 0 = off
-    /** with nothing chosen: version 0.1.4's constants (15, 5, 10), the morning list at 8:00, no heads-up */
-    static final int LEAD_DEFAULT = 15, SNOOZE_DEFAULT = 5, RING_DEFAULT = 10, MORNING_DEFAULT = 8, HEADS_DEFAULT = 0;
+    static final int[] MORNINGS = { 7, 8, 9 }; // hour of the morning list (its switch is morningOn)
+    static final int[] HEADS = { 15, 30, 60, 120 }; // minutes before the start (its switch is notif)
+    /** with nothing chosen: version 0.1.4's constants (15, 5, 10), the morning list at 8:00, the heads-up 60 min before */
+    static final int LEAD_DEFAULT = 15, SNOOZE_DEFAULT = 5, RING_DEFAULT = 10, MORNING_DEFAULT = 8, HEADS_DEFAULT = 60;
     static final String[] PLATFORMS = { "codeforces", "leetcode", "codechef", "hackerrank" };
     private static final String UA =
         "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
+    /** its own lock: refresh() holds the class lock through the network reads, and prefs() must not wait for them */
+    private static final Object MOVING = new Object();
 
     private Contests() {}
 
     static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences("contests", Context.MODE_PRIVATE);
+        SharedPreferences sp = c.getSharedPreferences("contests", Context.MODE_PRIVATE);
+        synchronized (MOVING) {
+            if (!sp.contains("notif")) move(sp);
+        }
+        return sp;
+    }
+
+    /** v0.1.5's settings become v0.1.6's, once: the "notif" key marks it done, and it is written in the same commit */
+    private static void move(SharedPreferences sp) {
+        // raw values: a stored 0 (morning off, heads-up off) must not read as the default
+        Moved m = Moved.of(sp.getBoolean("on", true), sp.getString("style", "alarm"), sp.getInt("lead", LEAD_DEFAULT),
+            sp.contains("heads") ? sp.getInt("heads", 0) : null);
+        int hour = sp.getInt("morning", MORNING_DEFAULT);
+        sp.edit().putBoolean("on", m.alarm).putBoolean("notif", m.notif).putInt("heads", m.heads)
+            .putBoolean("morningOn", hour != 0).putInt("morning", hour == 0 ? MORNING_DEFAULT : hour)
+            .remove("style").commit();
     }
 
     /** a stored choice, or its default when unset or not one of the allowed values */
@@ -75,11 +93,6 @@ final class Contests {
         return choice(c, "ringFor", RINGS, RING_DEFAULT) * MIN;
     }
 
-    /** "alarm" (full screen, rings until answered) or "notify" (one normal notification) */
-    static String style(Context c) {
-        return "notify".equals(prefs(c).getString("style", "alarm")) ? "notify" : "alarm";
-    }
-
     static String key(JSONObject x) {
         return x.optString("platform") + ":" + x.optString("id");
     }
@@ -99,15 +112,16 @@ final class Contests {
         }
     }
 
-    static String hhmm(long ms) {
-        return new SimpleDateFormat("HH:mm", Locale.US).format(new Date(ms));
+    /** the phone's clock setting: "20:00", or "8:00 PM" on a 12-hour phone */
+    static String hhmm(Context c, long ms) {
+        return new SimpleDateFormat(DateFormat.is24HourFormat(c) ? "HH:mm" : "h:mm a", Locale.US).format(new Date(ms));
     }
 
-    /** "3 h 12 m", "12 m", "2 d 4 h": the two largest units, as the web page says it */
+    /** "3 h 12 min", "12 min", "2 d 4 h": the two largest units, as the web page says it (phone/src/time.ts) */
     static String span(long ms) {
         long m = Math.max(0, Math.round(ms / 60000.0));
-        if (m < 60) return m + " m";
-        if (m < 1440) return (m / 60) + " h" + (m % 60 > 0 ? " " + (m % 60) + " m" : "");
+        if (m < 60) return m + " min";
+        if (m < 1440) return (m / 60) + " h" + (m % 60 > 0 ? " " + (m % 60) + " min" : "");
         return (m / 1440) + " d" + ((m % 1440) / 60 > 0 ? " " + ((m % 1440) / 60) + " h" : "");
     }
 
@@ -284,7 +298,7 @@ final class Contests {
         }
     }
 
-    private static String why(Exception e) {
+    static String why(Exception e) {
         if (e instanceof UnknownHostException) return "no internet";
         String m = e.getMessage();
         if (m == null || m.isEmpty()) return e.getClass().getSimpleName();
@@ -347,20 +361,20 @@ final class Contests {
         notes(c, am, sp);
     }
 
-    /** The quiet ones (AlarmReceiver.note): the morning list at its hour, a heads-up before each followed contest. */
+    /** The notes (AlarmReceiver.note): the morning list at its hour, a heads-up before each followed contest. */
     private static void notes(Context c, AlarmManager am, SharedPreferences sp) {
         Set<String> set = new HashSet<>();
         long now = System.currentTimeMillis();
         try {
             int heads = choice(c, "heads", HEADS, HEADS_DEFAULT);
-            if (heads > 0) for (JSONObject x : followed(c)) {
+            if (sp.getBoolean("notif", true)) for (JSONObject x : followed(c)) {
                 long at = x.optLong("start") - heads * MIN;
                 if (at <= now) continue;
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, note(c, "heads/" + key(x), x));
                 set.add("heads/" + key(x));
             }
-            int hour = choice(c, "morning", MORNINGS, MORNING_DEFAULT);
-            if (hour > 0) {
+            if (sp.getBoolean("morningOn", true)) {
+                int hour = choice(c, "morning", MORNINGS, MORNING_DEFAULT);
                 // the next time the clock shows hour:00; the receiver says nothing on a day with no contest
                 Calendar at = Calendar.getInstance();
                 at.set(Calendar.HOUR_OF_DAY, hour);
@@ -397,7 +411,7 @@ final class Contests {
         return PendingIntent.getBroadcast(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    /** kind: contest (set by schedule), snooze or test. The data URI makes each its own alarm. */
+    /** kind: contest (set by schedule) or snooze. The data URI makes each its own alarm. */
     private static Intent ringIntent(Context c, String key, String kind) {
         return new Intent(c, AlarmReceiver.class).setAction(AlarmReceiver.RING).setData(Uri.parse("dsagym://" + kind + "/" + Uri.encode(key)));
     }
@@ -415,13 +429,6 @@ final class Contests {
     static void snooze(Context c, JSONObject x) {
         long at = System.currentTimeMillis() + snoozeFor(c);
         c.getSystemService(AlarmManager.class).setAlarmClock(new AlarmManager.AlarmClockInfo(at, openApp(c)), ring(c, x, "snooze"));
-        Log.i(TAG, "snoozed " + key(x) + " to " + hhmm(at));
-    }
-
-    /** A made-up contest whose alarm rings in 10 s, so he hears it and sees the screen. */
-    static void test(Context c) {
-        long at = System.currentTimeMillis() + 10_000L;
-        JSONObject x = contest("test", "test", "Test alarm", at + lead(c), 0, "");
-        c.getSystemService(AlarmManager.class).setAlarmClock(new AlarmManager.AlarmClockInfo(at, openApp(c)), ring(c, x, "test"));
+        Log.i(TAG, "snoozed " + key(x) + " to " + hhmm(c, at));
     }
 }

@@ -96,7 +96,8 @@ export interface RunSummary {
 export interface State {
   currentProblem: string | null;
   codePath: string | null;
-  openedAt: string | null;
+  openedAt: string | null; // first opened, ever
+  shownAt?: string; // when it came on screen this time: a plan newer than this one wins at launch
   lastRun: RunSummary | null;
   lastSubmission: number | null;
 }

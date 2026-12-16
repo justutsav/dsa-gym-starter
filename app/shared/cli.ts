@@ -7,6 +7,7 @@ import { chatIndex, logAnswer, logQuestion, recall } from './chats';
 import { compile, runBinary } from './judge';
 import { checkLearnings } from './learnings-check';
 import { importLeetCode, lcCompileText, lcProgram, splitAnswer, unsupported } from './leetcode';
+import { clearPlan, formatPlan, planLine, planView, setPlan } from './plan';
 import { BuildError, buildProblem, newProblem } from './problems';
 import { formatStats, loadStats } from './stats';
 import {
@@ -94,6 +95,7 @@ function contextLines(input: Record<string, unknown> = {}): string[] {
       }
     }
   }
+  lines.push(planLine(planView(loadStats().problems)));
   const subs = loadSubmissions();
   const fresh = subs.filter((s) => s.n > coach.seenSubmission);
   const last = subs[subs.length - 1];
@@ -120,7 +122,7 @@ function contextLines(input: Record<string, unknown> = {}): string[] {
     ...(coach.transcript ? { transcript: coach.transcript } : {}),
     ...transcriptOf(input),
   });
-  return lines.slice(0, 10);
+  return lines.slice(0, 11);
 }
 
 /** Compiles `code` and runs it on `input` under the judge's limits (a problem's own, when given); prints what it printed. */
@@ -217,7 +219,25 @@ const commands: Record<string, (argv: string[]) => Promise<void> | void> = {
         ? { ...s, topics: s.topics.filter((t) => t.topic === flags.topic), problems: s.problems.filter((p) => p.topics.includes(flags.topic)) }
         : s;
       console.log(JSON.stringify(out, null, 2));
-    } else console.log(formatStats(s, flags.topic));
+    } else {
+      console.log(formatStats(s, flags.topic));
+      const v = !flags.topic && planView(s.problems);
+      if (v) console.log('\n' + formatPlan(v));
+    }
+  },
+
+  // What he does next, in order. The app shows it on top of Problems, on the Dashboard, on the clock and as the roadmap.
+  plan(argv) {
+    const { pos, flags } = parse(argv, ['why']);
+    const [what, ...stages] = pos;
+    if (what === 'clear') {
+      clearPlan();
+      return console.log('plan removed: the app goes back to its own suggestion');
+    }
+    if (what && what !== 'set') usage("usage: gym plan | gym plan set --why '<one sentence>' 'Recursion: p0007 p0023' 'Prefix sums' ... | gym plan clear");
+    if (what === 'set') setPlan(flags.why ?? '', stages);
+    const v = planView(loadStats().problems);
+    console.log(v ? formatPlan(v) : "No plan is set. gym plan set --why '<one sentence>' 'Recursion: p0007 p0023' 'Prefix sums'");
   },
 
   tags() {

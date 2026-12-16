@@ -92,6 +92,18 @@ export function chatFromToday(dir: string = chatDir(), today: string = localDay(
   }
 }
 
+/** A message left for the coach in data/first-message.txt: its next start opens a new conversation with it, once. */
+function leftMessage(): string {
+  const file = P.data('first-message.txt');
+  try {
+    const text = fs.readFileSync(file, 'utf8').trim();
+    fs.rmSync(file);
+    return text;
+  } catch {
+    return ''; // none, as on nearly every start
+  }
+}
+
 const WEEK_NOTES = `You are given one week of chat logs between a student, who is learning data structures and algorithms in C++, and his coach. Each "## <date> HH:MM <id>" heading starts one exchange: the lines that begin with ">" are the student's message, the text after them is the coach's final answer. The id is the problem that was open in the app at that moment; he often asks about a problem from another site while it is open, so name an exchange by what it is about, and give the id only when the exchange is about that problem. "[image]" marks an image that was not stored.
 
 Write the notes the coach will read in a later conversation to remember this week. Rules:
@@ -195,7 +207,7 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
     }, 200).unref();
   };
 
-  function start(resume: boolean, greet = !resume) {
+  function start(resume: boolean, greet = !resume, said = '') {
     const config = loadConfig();
     let launch;
     try {
@@ -212,14 +224,14 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
     // --model and --continue are Claude Code's flags
     if (claude && config.model) args.push('--model', config.model);
     if (claude && resume) args.push('--continue');
-    if (greet && config.greetOnLaunch) {
-      // greet on the first launch of the day only
+    if (said || (greet && config.greetOnLaunch)) {
+      // greet on the first launch of the day only; a message left for the coach takes the greeting's place
       const app = readJson<{ lastGreetDay?: string }>(P.data('app.json'), {});
       const today = localDay(new Date());
-      if (app.lastGreetDay !== today) {
+      if (said || app.lastGreetDay !== today) {
         writeJson(P.data('app.json'), { ...app, lastGreetDay: today });
         if (config.agent === 'antigravity') args.push('--prompt-interactive'); // its flag for a first message that keeps the session open
-        args.push(GREETING);
+        args.push(said || GREETING);
       }
     }
     replay = '';
@@ -344,7 +356,8 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
     if (!loadConfig().setupDone) return; // the first-run screen picks the agent; saving it restarts the coach
     started = true;
     clearTimeout(waiting);
-    start(loadConfig().rememberChats && chatFromToday(), true);
+    const said = leftMessage();
+    start(!said && loadConfig().rememberChats && chatFromToday(), true, said);
     void summarizeWeeks();
   };
   const waiting = setTimeout(first, Number(process.env.GYM_COACH_WAIT_MS ?? 20000)); // a cold launch can take seconds to load the window

@@ -75,6 +75,10 @@ before(async () => {
   const stub = path.join(APP_DIR, 'test', 'fixtures', 'stub-coach.js');
   writeJson(P.config(), { ...DEFAULT_CONFIG, setupDone: true, coachCommand: process.execPath, coachArgs: [stub], tabArgs: [stub] });
 
+  await startServer();
+});
+
+async function startServer() {
   server = spawn(process.execPath, [path.join(APP_DIR, 'dist', 'server', 'index.js')], {
     env: {
       ...process.env, GYM_DIR, GYM_PORT: String(PORT), STUB_START_DELAY: '1200', GYM_COACH_WAIT_MS: '20000', CLAUDE_CONFIG_DIR: CONFIG_DIR,
@@ -92,7 +96,14 @@ before(async () => {
   const r = await fetch(`${BASE}/?token=${token}`, { redirect: 'manual' });
   cookie = r.headers.get('set-cookie')!.split(';')[0];
   ws = await connect();
-});
+}
+async function stopServer() {
+  ws.close();
+  server.removeAllListeners('exit');
+  const gone = new Promise((r) => server.once('exit', r));
+  server.kill();
+  await gone;
+}
 
 after(() => {
   ws?.close();
@@ -310,4 +321,23 @@ test('the tab handover a restarting server passes on keeps only well-formed tabs
   assert.equal(parseHandover(JSON.stringify([ok, ok, ok, ok])).length, 3);
   assert.deepEqual(parseHandover('not json'), []);
   assert.deepEqual(parseHandover(undefined), []);
+});
+
+test('a message left for the coach opens a new conversation at its next start, once', async () => {
+  const left = P.data('first-message.txt');
+  const chats = path.join(CONFIG_DIR, 'projects', fs.realpathSync(GYM_DIR).replace(/[^a-zA-Z0-9]/g, '-'));
+  fs.mkdirSync(chats, { recursive: true });
+  fs.writeFileSync(path.join(chats, 'today.jsonl'), '{}\n'); // a conversation of today: without the message it is continued
+  const openedWith = async () => {
+    await stopServer();
+    screen = '';
+    await startServer();
+    ws.send(JSON.stringify({ t: 'resize', cols: 80, rows: 24 }));
+    await until('stub start', () => /STUB READY args=.*\r?\n/.test(screen));
+    return /STUB READY args=(.*)/.exec(screen)![1].trim();
+  };
+  fs.writeFileSync(left, 'Teach me heaps from the start.\n');
+  assert.equal(await openedWith(), '["Teach me heaps from the start."]');
+  assert.ok(!fs.existsSync(left), 'taken');
+  assert.equal(await openedWith(), '["--continue"]', 'the start after it goes on with the conversation, and says nothing');
 });

@@ -319,7 +319,8 @@ export function formatStats(s: Stats, topic?: string): string {
       `  ${p.id} [${p.origin ? `from ${p.origin.site}, samples only, not scored` : `${p.topic} L${p.level}`}] ${p.status}` +
         (p.score !== null ? `, score ${p.score}` : '') +
         `, wrong ${p.wrong}, hints ${p.hints}, reveals ${p.reveals}` +
-        (p.lastActivity ? `, last ${localDay(p.lastActivity)}` : ''),
+        (p.lastActivity ? `, last ${localDay(p.lastActivity)}` : '') +
+        `, title "${p.title}"`,
     );
   }
   if (!probs.length) out.push('  (none)');

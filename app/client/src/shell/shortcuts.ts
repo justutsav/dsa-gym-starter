@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 export const SHORTCUTS = {
   views: ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4', 'Alt+5', 'Alt+6'], // Ctrl+1..9 pick dock tabs, as in a browser (his ask, 2026-12-14)
   dock: 'Ctrl+J', hint: 'Ctrl+H', newProblem: 'Ctrl+N', settings: 'Ctrl+,',
-  tabs: 'Ctrl+Tab', tabsBack: 'Ctrl+Shift+Tab', newTab: 'Ctrl+T', closeTab: 'Ctrl+W', tabN: 'Ctrl+1..8', tabLast: 'Ctrl+9', // handled in CoachDock, which knows the tabs
+  tabs: 'Ctrl+Tab', tabsBack: 'Ctrl+Shift+Tab', newTab: 'Ctrl+T', closeTab: 'Ctrl+W', tabN: 'Ctrl+1..8', tabLast: 'Ctrl+9', tabMove: 'Ctrl+Shift+PgUp / PgDn', // handled in CoachDock, which knows the tabs
   dockGrow: 'Alt+Left', dockShut: 'Alt+Right', dockNormal: 'Alt+Down', // as in HQ's Claude panel; grow and shut swap while the dock is on the left
   dockLeft: 'Alt+Shift+Left', dockRight: 'Alt+Shift+Right',
 };

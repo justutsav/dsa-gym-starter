@@ -102,7 +102,7 @@ test('chats: the hooks log through the gym command, whatever they are handed', (
     execFileSync(process.execPath, [path.join(APP_DIR, 'dist', 'shared', 'cli.js'), ...args], { encoding: 'utf8', input, env: { ...process.env, GYM_DIR } });
   const today = () => { const days = chatDays(); return readDay(days[days.length - 1]); };
   const before = chatDays().length;
-  assert.match(gym(['context'], JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: 'from the hook [Image #12]' })), /^\[gym\] No problem is open in the app\.\n$/);
+  assert.match(gym(['context'], JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: 'from the hook [Image #12]' })), /^\[gym\] No problem is open in the app\.\n\[gym\] No plan is set,.*\n$/);
   assert.equal(chatDays().length, before + 1);
   assert.equal(today().at(-1)!.q, 'from the hook [image]');
   assert.equal(gym(['coach-idle'], JSON.stringify({ hook_event_name: 'SessionStart', last_assistant_message: 'not an answer' })), '');

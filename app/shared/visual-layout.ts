@@ -51,11 +51,11 @@ function away(p: Pt, a: Pt, b: Pt): number {
 const pointersAt = (pointers: Record<string, number> | undefined, k: number) => Object.entries(pointers ?? {}).filter(([, i]) => i === k).map(([name]) => name);
 
 /** A tree, root on top. Every leaf takes the next slot left to right and a parent stands over the middle of its
- *  children, so subtrees never overlap. A lone child of a binary node ([null, c] or [c, null]) keeps its side. */
-export function treeLayout(p: Pick<Props['Tree'], 'values' | 'children' | 'pointers'>): Layout {
+ *  children, so subtrees never overlap. A lone child of a binary node ([null, c] or [c, null]) keeps its side.
+ *  `gap`: the least air between two nodes of one row. */
+export function treeLayout(p: Pick<Props['Tree'], 'values' | 'children' | 'pointers'>, gap = 16): Layout {
   const vals = p.values.map(String);
   const ptrs = vals.map((_, k) => pointersAt(p.pointers, k));
-  const slotW = Math.max(...vals.map((v, k) => Math.max(nodeW(v), namesW(ptrs[k])))) + 16;
   const rowH = NODE_H + 34 + namesH(ptrs); // the names under a node leave the edges below them room
   const top = PAD + namesH(ptrs); // the root's names stand over it, off the edges to its children
   const slot: number[] = [], depth: number[] = [];
@@ -69,10 +69,15 @@ export function treeLayout(p: Pick<Props['Tree'], 'values' | 'children' | 'point
     else { c.forEach((k) => place(k, d + 1)); slot[i] = (slot[c[0]] + slot[c[c.length - 1]]) / 2; }
   };
   place(0, 0);
-  const nodes = vals.map((v, k) => ({ x: r(PAD + slot[k] * slotW + slotW / 2), y: top + NODE_H / 2 + depth[k] * rowH, w: nodeW(v), v, ptrs: ptrs[k] }));
+  // the slots are as narrow as two neighbours of one row allow: a wide word at the root does not push the leaves apart
+  const half = vals.map((v, k) => Math.max(nodeW(v), namesW(ptrs[k])) / 2);
+  const byRow = vals.map((_, k) => k).sort((a, b) => depth[a] - depth[b] || slot[a] - slot[b]);
+  const slotW = Math.max(NODE_H + gap, ...byRow.slice(1).map((b, i) => { const a = byRow[i]; return depth[a] === depth[b] ? (half[a] + half[b] + gap) / (slot[b] - slot[a]) : 0; }));
+  const left = PAD + Math.max(...vals.map((_, k) => half[k] - slot[k] * slotW));
+  const nodes = vals.map((v, k) => ({ x: r(left + slot[k] * slotW), y: top + NODE_H / 2 + depth[k] * rowH, w: nodeW(v), v, ptrs: ptrs[k] }));
   const edges = vals.flatMap((_, i) => (p.children[i] ?? []).filter((c): c is number => c != null).map((c) => ({ ...line(nodes[i], nodes[c], false), ends: [i, c] as [unknown, unknown] })));
   const deepest = Math.max(...depth);
-  return { w: next * slotW + 2 * PAD, h: top + PAD + NODE_H + deepest * rowH + namesH(ptrs), nodes, edges };
+  return { w: Math.ceil(Math.max(...nodes.map((n, k) => n.x + half[k])) + PAD), h: top + PAD + NODE_H + deepest * rowH + namesH(ptrs), nodes, edges };
 }
 
 /** A graph on a circle (node 0 at the top, then clockwise), or in the rows the coach gave, each row centred. Edges are
@@ -132,4 +137,15 @@ export function listLayout(p: Pick<Props['List'], 'values' | 'pointers' | 'cycle
     edges.push({ d: `M${x1} ${top}V${low}H${x2}V${top + 10}`, head: `M${x2} ${top + 2}L${x2 - 4} ${top + 10}L${x2 + 4} ${top + 10}Z`, mid: { x: (x1 + x2) / 2, y: low }, ends: [nodes.length - 1, p.cycle] });
   }
   return { w: Math.ceil(x - GAP + PAD), h: Math.ceil(y + NODE_H / 2 + (cyc ? 26 : 0) + PAD), nodes, edges };
+}
+
+/** Which row each piece stands in, so that no two pieces of one row touch: [from, to] in pixels, in the order given. */
+export function lanes(pieces: [number, number][], gap = 6): number[] {
+  const rows: [number, number][][] = [];
+  return pieces.map(([a, b]) => {
+    let k = rows.findIndex((r) => r.every(([x, y]) => b + gap <= x || y + gap <= a));
+    if (k < 0) k = rows.push([]) - 1;
+    rows[k].push([a, b]);
+    return k;
+  });
 }

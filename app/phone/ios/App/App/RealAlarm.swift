@@ -46,12 +46,12 @@ enum RealAlarm {
         return refused
     }
 
-    /// The test alarm, not one of the booked ones. Asks for permission when iOS has not yet.
+    #if DEBUG
+    /// The simulator test's alarm (Contests.test), not one of the booked ones. Asks for permission when iOS has not yet.
     static func ring(_ c: Contest, at: Double) async -> Bool {
         guard await ask() else { return false }
         let id = UUID()
-        #if DEBUG
-        // the simulator test (AlarmTests.swift): iOS finds no App Intent of an app signed without a team, so a tap on
+        // iOS finds no App Intent of an app signed without a team, so a tap on
         // Snooze does nothing there. The action runs from here instead, 5 s into the ring.
         if ProcessInfo.processInfo.arguments.contains("-snooze-itself"), let d = try? JSONEncoder().encode(c) {
             Task {
@@ -59,9 +59,9 @@ enum RealAlarm {
                 _ = try? await SnoozeIntent(alarm: id.uuidString, contest: String(decoding: d, as: UTF8.self)).perform()
             }
         }
-        #endif
         return await set(c, id: id, at: at)
     }
+    #endif
 
     private static func title(_ c: Contest) -> String { "\(c.name) · \(Contests.hhmm(c.start))" }
 

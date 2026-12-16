@@ -12,6 +12,7 @@ import { type CompanionStatus, Extensions } from './Extensions';
 import type { Side } from './layout';
 import { PhoneApp } from './PhoneApp';
 import type { SetupInfo } from './Setup';
+import type { SignIn } from '../../../shared/leetcode';
 import { SHORTCUTS } from './shortcuts';
 import { SPLASH_OFF } from './splash';
 import { UPDATE_CHECKED, type UpdateState } from './UpdateCard';
@@ -83,6 +84,21 @@ function EditorPrefs() {
   );
 }
 
+/** The check Submit needs: which browser holds his LeetCode login. Looks on this computer only; LeetCode is not asked. */
+function LeetCodeLogin() {
+  const [s, setS] = useState<{ name?: string; error?: string; signIn?: SignIn } | null>(null);
+  const look = () => { setS(null); api('GET', 'leetcode-login').then(setS, (e) => setS({ error: e.message })); };
+  useEffect(look, []);
+  return (
+    <div className="set-row" data-section="leetcode-login">
+      <span className="set-row-label">LeetCode login</span>
+      {!s ? <span className="set-meta">Looking</span> : s.name ? <span className="set-meta">Found in {s.name}</span> : <span className="set-meta">{s.error!.replace(/^LeetCode: /, '').replace('\n', '. ')}</span>}
+      {s?.signIn && <Button size="sm" variant="ghost" onClick={() => void api('POST', 'leetcode-login', s.signIn)}>Sign in</Button>}
+      {s && <IconButton size="sm" icon={RefreshCw} label="Look again" onClick={look} />}
+    </div>
+  );
+}
+
 export function SettingsBody({ reviews, onReviews, side, onSide, close, onProfile, views, companion }: {
   reviews: boolean; onReviews(on: boolean): void; side: Side; onSide(to: Side): void; close(): void; onProfile(): void;
   views: string[]; companion?: CompanionStatus;
@@ -97,7 +113,7 @@ export function SettingsBody({ reviews, onReviews, side, onSide, close, onProfil
   const [left, setLeft] = useState(side === 'left'); // a copy, as `on` is: the dialog keeps the props it opened with
   const [noSplash, setNoSplash] = useStored(SPLASH_OFF, false, (v) => typeof v === 'boolean');
   const keys: [string, string][] = [
-    ...views.map((v, i): [string, string] => [v, SHORTCUTS.views[i]]), ['Coach dock', SHORTCUTS.dock], ['Grow dock', left ? SHORTCUTS.dockShut : SHORTCUTS.dockGrow], ['Collapse dock', left ? SHORTCUTS.dockGrow : SHORTCUTS.dockShut], ['Dock normal size', SHORTCUTS.dockNormal], ['Dock to the left', SHORTCUTS.dockLeft], ['Dock to the right', SHORTCUTS.dockRight], ['Next dock tab', SHORTCUTS.tabs], ['Previous dock tab', SHORTCUTS.tabsBack], ['New Claude tab', SHORTCUTS.newTab], ['Close Claude tab', SHORTCUTS.closeTab], ['Dock tab by number', SHORTCUTS.tabN], ['Last dock tab', SHORTCUTS.tabLast], ['Hint', SHORTCUTS.hint],
+    ...views.map((v, i): [string, string] => [v, SHORTCUTS.views[i]]), ['Coach dock', SHORTCUTS.dock], ['Grow dock', left ? SHORTCUTS.dockShut : SHORTCUTS.dockGrow], ['Collapse dock', left ? SHORTCUTS.dockGrow : SHORTCUTS.dockShut], ['Dock normal size', SHORTCUTS.dockNormal], ['Dock to the left', SHORTCUTS.dockLeft], ['Dock to the right', SHORTCUTS.dockRight], ['Next dock tab', SHORTCUTS.tabs], ['Previous dock tab', SHORTCUTS.tabsBack], ['New Claude tab', SHORTCUTS.newTab], ['Close Claude tab', SHORTCUTS.closeTab], ['Dock tab by number', SHORTCUTS.tabN], ['Last dock tab', SHORTCUTS.tabLast], ['Move the dock tab', SHORTCUTS.tabMove], ['Stop the coach', 'Esc'], ['Hint', SHORTCUTS.hint],
     ['New problem', SHORTCUTS.newProblem], ['Run', 'Ctrl+Enter'], ['Submit', 'Ctrl+Shift+Enter'], ['Settings', SHORTCUTS.settings],
   ];
   return (
@@ -114,6 +130,7 @@ export function SettingsBody({ reviews, onReviews, side, onSide, close, onProfil
         <button type="button" className="set-card" data-action="profile" onClick={onProfile}>
           <UserRound aria-hidden="true" /><span><b>Profile, handles and agent</b><span className="set-meta">Name, platform handles, the coach agent</span></span><ChevronRight className="set-card-go" aria-hidden="true" />
         </button>
+        <LeetCodeLogin />
         <h3 className="set-h">About</h3>
         <About />
       </div>

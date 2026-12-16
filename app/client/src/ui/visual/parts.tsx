@@ -3,13 +3,14 @@
 // No p, li, code or heading tag in here: a drawing sits inside .md, whose rules style those.
 import { type ComponentRenderProps, useTriggerAction } from '@openuidev/react-lang';
 import { createContext, Fragment, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { MARKS, type Props, bitWidth, bitsOf, cellsOf, rowsOf } from '../../../../shared/visual';
-import { type Layout, NODE_H, graphLayout, listLayout, treeLayout } from '../../../../shared/visual-layout';
-import { Button } from '../Button';
+import { MARKS, type Props, bitWidth, bitsOf, cellsOf, leadOf, rowsOf } from '../../../../shared/visual';
+import { type Layout, NODE_H, graphLayout, lanes, listLayout, treeLayout } from '../../../../shared/visual-layout';
+import { Button, IconButton } from '../Button';
 import { ProblemRefs } from '../Markdown';
-import { Chip, Level } from '../Chip';
-import { BotMessageSquare, Check, ChevronLeft, ChevronRight, Pause, Play, X } from '../icons';
+import { Chip } from '../Chip';
+import { BotMessageSquare, Check, ChevronLeft, ChevronRight, Eye, History, Layers, Lightbulb, type LucideIcon, Pause, Play, Puzzle, RotateCw, Route, Sparkles, Target, X } from '../icons';
 import { loadMonaco } from '../monaco';
+import { PlanMap } from '../PlanMap';
 
 type R<K extends keyof Props> = ComponentRenderProps<Props[K]>;
 type Mark = (typeof MARKS)[number];
@@ -22,6 +23,21 @@ const WORD: Record<Mark, string> = { now: 'current', ref: 'read', good: 'good', 
 /** The marks in words, for a screen reader: "current: index 3. out of play: index 0, 1". */
 const said = (marks: Partial<Record<Mark, unknown[]>> | undefined, what: string) =>
   FIRST.flatMap((m) => (marks?.[m]?.length ? [`${WORD[m]}: ${what} ${marks[m]!.map((x) => (Array.isArray(x) ? `(${x.join(', ')})` : x)).join(', ')}`] : [])).join('. ');
+
+/** An element's inner width, also while the dock is dragged: what stands in it can fit itself to that. */
+function useWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(300);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const on = () => { const s = getComputedStyle(el), w = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight); if (w > 0) setWidth(w); };
+    on();
+    const o = new ResizeObserver(on);
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
 
 /** One value in a box. Good and bad carry a tick or a cross too: colour is never the only sign. */
 function Cell({ v, mark, className }: { v: string; mark?: Mark; className?: string }) {
@@ -127,8 +143,7 @@ function Vars({ props }: R<'Vars'>) {
           return (
             <span key={name} className={cls('vis-var', changed && 'is-now')}>
               <span>{name}</span>
-              {changed && was !== undefined && <><span className="vis-was" aria-label={`was ${was}, now`}>{was}</span><i aria-hidden="true">→</i></>}
-              <b>{String(v)}</b>
+              <b>{changed && was !== undefined && <s className="vis-was" aria-label={`was ${was}, now`}>{was}</s>}{String(v)}</b>
             </span>
           );
         })}
@@ -142,13 +157,16 @@ const markOf = (marks: Partial<Record<Mark, unknown[]>> | undefined, hit: (x: un
 const pair = (x: unknown, a: unknown, b: unknown) => Array.isArray(x) && String(x[0]) === String(a) && String(x[1]) === String(b);
 
 /** A Tree, a Graph or a List where shared/visual-layout.ts puts it: the edges in one SVG, each node a value box over it.
- *  A good or bad edge carries a tick or a cross at its middle, like a cell. `ghost`: the node that is the null end. */
-function Diagram({ at, marks, edgeMarks, aria, label, ghost, above }: { at: Layout; marks: (Mark | undefined)[]; edgeMarks: (Mark | undefined)[]; aria: string; label?: string; ghost?: number; /** Whose pointers stand over it, not under. */ above?(k: number): boolean }) {
+ *  A good or bad edge carries a tick or a cross at its middle, like a cell. `ghost`: the node that is the null end.
+ *  In a narrow dock it fits itself: `tight` (less air between the nodes) first, then smaller, but never under 11px letters. */
+function Diagram({ at: full, tight = full, marks, edgeMarks, aria, label, ghost, above, round }: { round?: boolean; at: Layout; tight?: Layout; marks: (Mark | undefined)[]; edgeMarks: (Mark | undefined)[]; aria: string; label?: string; ghost?: number; /** Whose pointers stand over it, not under. */ above?(k: number): boolean }) {
+  const [box, width] = useWidth();
+  const at = full.w > width ? tight : full;
   return (
     <div className="vis-part">
       {label && <span className="vis-label">{label}</span>}
-      <div className="vis-scroll">
-        <div className="vis-diagram" role="img" aria-label={aria} style={{ width: at.w, height: at.h }}>
+      <div ref={box} className="vis-scroll">
+        <div className={cls('vis-diagram', round && 'is-round')} role="img" aria-label={aria} style={{ width: at.w, height: at.h, zoom: Math.max(0.85, Math.min(1, width / at.w)) }}>
           <svg width={at.w} height={at.h} aria-hidden="true">
             {at.edges.map((e, k) => <g key={k} className={cls('vis-edge', edgeMarks[k] && `is-${edgeMarks[k]}`)}><path d={e.d} />{e.head && <path className="vis-head" d={e.head} />}</g>)}
           </svg>
@@ -176,7 +194,7 @@ function Tree({ props }: R<'Tree'>) {
   const kids = (i: number) => (props.children[i] ?? []).filter((c): c is number => c != null);
   const aria = [`${props.label ?? 'Tree'}, root ${v[0]}: ${v.flatMap((x, i) => (kids(i).length ? [`${x} has ${kids(i).map((c) => v[c]).join(' and ')}`] : [])).join('; ')}`,
     ptrsSaid(props.pointers, (i) => v[i]), said(props.marks, 'node')].filter(Boolean).join('. ');
-  return <Diagram at={at} aria={aria} label={props.label} marks={v.map((_, k) => markOf(props.marks, (x) => x === k))}
+  return <Diagram round at={at} tight={treeLayout(props, 4)} aria={aria} label={props.label} marks={v.map((_, k) => markOf(props.marks, (x) => x === k))}
     edgeMarks={at.edges.map((e) => markOf(props.edgeMarks, (x) => pair(x, e.ends[0], e.ends[1])) ?? (props.marks?.off?.includes(e.ends[1] as number) ? 'off' : undefined))} above={(k) => k === 0} />;
 }
 
@@ -185,7 +203,7 @@ function Graph({ props }: R<'Graph'>) {
   const v = props.nodes.map(String), dash = props.directed ? ' → ' : ' - ';
   const aria = [`${props.label ?? 'Graph'}${props.directed ? ', directed' : ''}, nodes ${v.join(', ')}: ${props.edges.map((e) => `${e[0]}${dash}${e[1]}${e[2] == null ? '' : ` (${e[2]})`}`).join(', ') || 'no edges'}`,
     said(props.marks, 'node')].filter(Boolean).join('. ');
-  return <Diagram at={at} aria={aria} label={props.label} marks={v.map((x) => markOf(props.marks, (m) => String(m) === x))}
+  return <Diagram round at={at} aria={aria} label={props.label} marks={v.map((x) => markOf(props.marks, (m) => String(m) === x))}
     edgeMarks={at.edges.map((e) => markOf(props.edgeMarks, (x) => pair(x, e.ends[0], e.ends[1]) || (!props.directed && pair(x, e.ends[1], e.ends[0]))))} />;
 }
 
@@ -243,14 +261,55 @@ function Scene({ props }: R<'Scene'>) {
   );
 }
 
+/** The recursion as a staircase: a call one step further in, its value beside it on the way back ("fact(n=2) -> 2"). */
 function Calls({ props }: R<'Calls'>) {
   const n = props.calls.length;
+  const calls = props.calls.map((c) => { const m = /^(.*?)\s*(?:->|→)\s*(.+)$/.exec(c); return { call: m?.[1] ?? c, back: m?.[2] }; });
   return (
     <div className="vis-part">
-      <span className="vis-label">{props.label ?? 'call stack'}</span>
-      <div className="vis-scroll"><div className="vis-calls" role="img" aria-label={`Call stack, ${n} deep: ${props.calls.join(', then ')} is running`}>
-        {props.calls.map((c, k) => <span key={k} className={cls('vis-call', k === n - 1 && 'is-now')} style={{ marginLeft: k * 12 }}>{c}</span>)}
+      {props.label && <span className="vis-label">{props.label}</span>}
+      <div className="vis-scroll"><div className="vis-calls" role="img" aria-label={`Calls, ${n} deep: ${calls.map((c) => (c.back ? `${c.call} gives ${c.back}` : c.call)).join(', then ')}`}>
+        {calls.map((c, k) => (
+          <span key={k} className={cls('vis-call', k === n - 1 && 'is-now', c.back && 'is-back')} style={{ marginLeft: k * 16 }}>{c.call}{c.back && <><i>gives</i><b>{c.back}</b></>}</span>
+        ))}
       </div></div>
+    </div>
+  );
+}
+
+/** Values on a line: spans as bars over it, points as dots on it with their name and value under. */
+function NumberLine({ props }: R<'NumberLine'>) {
+  const { min, max } = props, points = props.points ?? [], spans = props.spans ?? [];
+  const [box, width] = useWidth();
+  const PAD = 18, x = (v: number) => PAD + ((v - min) / (max - min)) * (width - 2 * PAD);
+  const num = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 2, useGrouping: Math.abs(v) >= 10000 });
+  const bars = spans.map((s) => ({ ...s, a: x(s.from), b: Math.max(x(s.to), x(s.from) + 6) }));
+  const barRow = lanes(bars.map((s) => [s.a, s.b]), 0), rows = Math.max(0, ...barRow.map((r) => r + 1));
+  const names = points.map((p) => { const half = (Math.max(String(p.name ?? '').length, num(p.at).length) * 7.6) / 2; return Math.min(Math.max(x(p.at), half), width - half); });
+  const nameRow = lanes(points.map((p, k) => { const half = (Math.max(String(p.name ?? '').length, num(p.at).length) * 7.6) / 2; return [names[k] - half, names[k] + half]; }));
+  const axis = rows * 30 + 8, deep = Math.max(0, ...nameRow.map((r) => r + 1));
+  const ends = [min, max].filter((v) => !points.some((p) => Math.abs(x(p.at) - x(v)) < 30)); // an end a point stands on is named by the point
+  const aria = [`${props.label ?? 'Number line'} from ${num(min)} to ${num(max)}`, ...spans.map((s) => `${s.text ?? 'a span'} from ${num(s.from)} to ${num(s.to)}${s.mark ? ` (${WORD[s.mark]})` : ''}`), ...points.map((p) => `${p.name ?? 'a point'} at ${num(p.at)}${p.mark ? ` (${WORD[p.mark]})` : ''}`)].join('; ');
+  return (
+    <div className="vis-part vis-nline">
+      {props.label && <span className="vis-label">{props.label}</span>}
+      <div ref={box} className="vis-nline-box" role="img" aria-label={aria} style={{ height: axis + 14 + Math.max(deep * 34, 18) }}>
+        {bars.map((s, k) => (
+          <span key={k} className={cls('vis-nspan', s.mark && `is-${s.mark}`)} style={{ left: s.a, width: s.b - s.a, top: (rows - 1 - barRow[k]) * 30 }}>
+            {s.text != null && String(s.text).length * 7.4 < s.b - s.a - 6 && <span>{String(s.text)}</span>}
+            {(s.mark === 'good' || s.mark === 'bad') && s.b - s.a > 22 && (s.mark === 'good' ? <Check aria-hidden="true" /> : <X aria-hidden="true" />)}
+          </span>
+        ))}
+        <i className="vis-naxis" style={{ top: axis }} />
+        {ends.map((v) => <span key={v} className="vis-nend" style={{ left: x(v), top: axis + 10 }}>{num(v)}</span>)}
+        {points.map((p, k) => (
+          <Fragment key={k}>
+            <i className={cls('vis-ndot', p.mark && `is-${p.mark}`)} style={{ left: x(p.at), top: axis }} />
+            {nameRow[k] > 0 && <i className="vis-nstem" style={{ left: x(p.at), top: axis + 8, height: nameRow[k] * 34 }} />}
+            <span className={cls('vis-nname', p.mark && `is-${p.mark}`)} style={{ left: names[k], top: axis + 10 + nameRow[k] * 34 }}><b>{num(p.at)}</b>{p.name != null && <i>{String(p.name)}</i>}</span>
+          </Fragment>
+        ))}
+      </div>
     </div>
   );
 }
@@ -321,13 +380,11 @@ function Steps({ props, renderNode }: R<'Steps'>) {
         go(k);
       }}>
       <div className="vis-steps-bar">
-        <Button size="sm" icon={ChevronLeft} aria-label="Step back" tip="Step back" tipKbd="Left" disabled={at === 0} onClick={() => go(at - 1)}>Back</Button>
-        <Button size="sm" aria-label="Next step" tip="Next step" tipKbd="Right" disabled={at === last} onClick={() => go(at + 1)}>Next<ChevronRight aria-hidden="true" /></Button>
-        <Button size="sm" icon={playing ? Pause : Play} aria-label={playing ? 'Pause' : at === last ? 'Play again' : 'Play'} tip={playing ? 'Pause' : 'Play the steps'} onClick={() => { if (!playing && at === last) show(0); setPlaying(!playing); }} />
-        <span className="vis-steps-count">Step {at + 1} <i>of {steps.length}</i></span>
-        <span className="vis-steps-track" aria-hidden="true">
-          {steps.map((_, k) => <button key={k} type="button" tabIndex={-1} className={cls(k < at && 'is-done', k === at && 'is-on')} onClick={() => go(k)} />)}
-        </span>
+        <IconButton icon={ChevronLeft} label="Step back" kbd="Left" disabled={at === 0} onClick={() => go(at - 1)} />
+        <Button variant="primary" aria-label="Next step" tip="Next step" tipKbd="Right" disabled={at === last} onClick={() => go(at + 1)}>Next<ChevronRight aria-hidden="true" /></Button>
+        <IconButton icon={playing ? Pause : at === last ? RotateCw : Play} label={playing ? 'Pause' : at === last ? 'Play again' : 'Play'} onClick={() => { if (!playing && at === last) show(0); setPlaying(!playing); }} />
+        <input className="vis-steps-range" type="range" min={0} max={last} value={at} tabIndex={-1} aria-label="Step" aria-valuetext={`Step ${at + 1} of ${steps.length}`} style={{ '--done': `${(at / last) * 100}%` } as React.CSSProperties} onChange={(e) => go(Number(e.target.value))} />
+        <span className="vis-steps-count" aria-label={`Step ${at + 1} of ${steps.length}`}>{at + 1}<i> / {steps.length}</i></span>
       </div>
       {/* every step is drawn, one over the other, and only the current one shows: the walk-through is as tall as its
           tallest step, so nothing under his pointer moves while he steps */}
@@ -419,43 +476,117 @@ function Compare({ props }: R<'Compare'>) {
 /** Never drawn by itself: Roadmap draws its stages. */
 const Stage = () => null;
 
-/** A plan as a path. Each problem shows the state it has now, not the one it had when the coach wrote the plan, so a
- *  stage whose problems are all solved is done and the next one becomes the one he is at. */
+/** A plan as a map (ui/PlanMap.tsx). Each problem shows the state it has now, not the one it had when the coach wrote the
+ *  plan, so a stage whose problems are all solved is done and the next one becomes the one he is at. Under the map stands
+ *  one stage at a time: the one he is at, or the one he clicked. */
 function Roadmap({ props }: R<'Roadmap'>) {
   const { problems, open } = useContext(ProblemRefs);
   const stages = (props.stages as unknown as El[]).map((s) => {
     const p = s.props as Props['Stage'];
-    const ids = p.problems ?? [];
-    const refs = ids.map((id) => problems.find((x) => x.id === id));
-    const solved = refs.filter((r) => r?.status === 'solved').length;
-    return { ...p, ids, refs, solved, over: p.done === true || (ids.length > 0 && solved === ids.length) };
+    const stops = (p.problems ?? []).map((id) => {
+      const ref = problems.find((x) => x.id === id);
+      return { id, ref, label: ref?.title ?? id.replace(/^p\d+-/, '').replace(/-/g, ' '), done: ref?.status === 'solved' };
+    });
+    return { name: p.title, note: p.note, stops, done: p.done === true || (stops.length > 0 && stops.every((x) => x.done)) };
   });
-  const at = stages.findIndex((s) => !s.over);
-  const over = stages.filter((s) => s.over).length;
-  const next = stages[at]?.refs.find((r) => r && r.status !== 'solved'); // the one to open now
+  const first = stages.findIndex((s) => !s.done), at = first < 0 ? stages.length : first;
+  const [picked, setPicked] = useState<number | null>(null);
+  const i = picked ?? Math.min(at, stages.length - 1), shown = stages[i];
+  const next = stages[at]?.stops.find((x) => x.ref && !x.done); // the one to open now
   return (
     <div className="vis-part vis-road">
-      <div className="vis-road-head">{props.label && <span className="vis-label">{props.label}</span>}<span className="vis-road-count"><b>{over}</b> of {stages.length} done</span></div>
-      <div className="vis-road-path" role="list">
-        {stages.map((s, k) => (
-          <div key={k} role="listitem" className={cls('vis-stop', s.over ? 'is-over' : k === at && 'is-at')} aria-current={k === at ? 'step' : undefined}>
-            <span className="vis-stop-node">{s.over ? <Check aria-label="Done" /> : k + 1}</span>
-            <div className="vis-stop-body">
-              <div className="vis-stop-title">{s.title}{k === at && <span className="vis-stop-here">You are here</span>}{!s.over && s.solved > 0 && <span className="vis-stop-solved">{s.solved} of {s.ids.length} solved</span>}</div>
-              {s.note && <div className="vis-stop-note">{s.note}</div>}
-              {s.ids.length > 0 && (
-                <div className="vis-stop-problems">
-                  {s.refs.map((r, j) => (r ? (
-                    <button key={j} type="button" className={cls('chip chip-problem', r === next && 'is-next')} data-tip={`${r.status[0].toUpperCase()}${r.status.slice(1)} · level ${r.level} · open in Practice`} aria-label={`${r.title}, ${r.status}, level ${r.level}: open in Practice`} onClick={() => open(r.id)}>
-                      <i className={`glyph glyph-${r.status}`} aria-hidden="true" /><span>{r.title}</span><Level n={r.level} show="bars" />
-                    </button>
-                  ) : <Chip key={j} kind="empty" data-tip="Not in the gym yet">{s.ids[j].replace(/^p\d+-/, '').replace(/-/g, ' ')}</Chip>))}
-                </div>
-              )}
-            </div>
+      {props.label && <span className="vis-label">{props.label}</span>}
+      <PlanMap stages={stages} at={at} picked={i} onPick={setPicked} />
+      <div className="vis-road-stage" role="group" aria-label={shown.name}>
+        <b>{shown.name}</b>
+        {shown.note && <span className="vis-road-note">{shown.note}</span>}
+        {shown.stops.length > 0 && (
+          <div className="vis-road-problems">
+            {shown.stops.map((x) => (x.ref ? (
+              <button key={x.id} type="button" className={cls('chip chip-problem', x === next && 'is-next', x.done && 'is-done')} data-tip="Open in Practice" aria-label={`${x.label}${x.done ? ', done' : ''}: open in Practice`} onClick={() => open(x.id)}>
+                {x.done && <Check aria-hidden="true" />}<span>{x.label}</span>
+              </button>
+            ) : <Chip key={x.id} kind="empty" data-tip="Not in the gym yet">{x.label}</Chip>))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Lines of a Topic, the bold words over the rest. */
+const Lines = ({ of, className }: { of: string[]; className?: string }) => (
+  <div className={cls('vis-lines', className)} role="list">
+    {of.map((x, k) => { const [lead, rest] = leadOf(x); return <div key={k} role="listitem"><b>{lead}</b><span>{className === 'is-big' ? rest : rest[0].toUpperCase() + rest.slice(1)}</span></div>; })}
+  </div>
+);
+
+const SCREENS: { icon: LucideIcon; ask: string; show(p: Props['Topic'], draw: (v: unknown) => ReactNode): ReactNode }[] = [
+  { icon: History, ask: 'Where does it come from?', show: (p) => <Lines of={p.from} className="is-dates" /> },
+  { icon: Lightbulb, ask: 'Why use it?', show: (p, draw) => (
+    <div className="vis-topic-pair">
+      <div className="vis-why">
+        {([['Without it', p.why.without], ['With it', p.why.with]] as const).map(([name, line]) => { const [lead, rest] = leadOf(line); return <div key={name}><i>{name}</i><b>{lead}</b><span>{rest}</span></div>; })}
+      </div>
+      {p.picture && draw(p.picture)}
+    </div>
+  ) },
+  { icon: Target, ask: 'When do I reach for it?', show: (p) => (
+    <div className="vis-when">
+      <div><b><Check aria-hidden="true" />Use it when</b>{p.use.map((x) => <span key={x}>{x}</span>)}</div>
+      <div><b><X aria-hidden="true" />Not when</b>{p.skip.map((x) => <span key={x}>{x}</span>)}</div>
+    </div>
+  ) },
+  { icon: Puzzle, ask: 'What is it used for?', show: (p) => <Lines of={p.cases} className="is-pairs" /> },
+  { icon: Layers, ask: 'What happens inside?', show: (p, draw) => <div className="vis-topic-pair">{p.inner && draw(p.inner)}<Lines of={p.inside} /></div> },
+  { icon: Sparkles, ask: 'Anything cool?', show: (p) => <Lines of={p.cool} className="is-big" /> },
+  { icon: Route, ask: 'What will we see?', show: (p) => <PlanMap stages={p.path.map((name) => ({ name, done: false, stops: [] }))} at={0} /> },
+  { icon: Eye, ask: 'What do I watch out for?', show: (p) => <Lines of={p.watch} /> },
+];
+
+/** How a new topic opens (owner, 2026-12-16: where it came from, why, when and when not, what for, what is inside, what
+ *  we will see, what to watch, some cool stuff, never a long paragraph): one question a screen, each a stop on a path.
+ *  The big button names the next question; the last one asks the coach for the first thing of the path. */
+function Topic({ props, renderNode }: R<'Topic'>) {
+  const send = useTriggerAction();
+  const title = useContext(Title);
+  const [at, setAt] = useState(0);
+  const last = SCREENS.length - 1;
+  const first = props.path[0];
+  const go = (k: number) => setAt(Math.max(0, Math.min(last, k)));
+  return (
+    <div className="vis-topic" tabIndex={0} role="group" aria-label={`${title}: ${SCREENS.length} short screens, the left and right arrow keys turn them`}
+      onKeyDown={(e) => {
+        const k = ({ ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: last } as Record<string, number>)[e.key];
+        if (k === undefined || e.ctrlKey || e.altKey || e.metaKey) return;
+        e.preventDefault();
+        e.stopPropagation();
+        go(k);
+      }}>
+      <div className="vis-topic-what">{props.what}</div>
+      <div className="vis-topic-nav">
+        {SCREENS.map(({ icon: Icon, ask }, k) => (
+          <button key={k} type="button" className={cls(k < at && 'is-done', k === at && 'is-now')} aria-current={k === at ? 'step' : undefined} aria-label={ask} data-tip={ask} onClick={() => go(k)}>
+            <i aria-hidden="true"><Icon /></i><span aria-hidden="true">{ask}</span>
+          </button>
+        ))}
+      </div>
+      {/* every screen is drawn, one over the other: the card is as tall as its tallest, so the button stays where it is */}
+      <div className="vis-stack vis-topic-screens">
+        {SCREENS.map(({ ask, show }, k) => (
+          <div key={k} className={cls('vis-frame', k === at && 'is-on')} inert={k !== at}>
+            <div className="vis-topic-ask" role="heading" aria-level={3}>{ask}</div>
+            {show(props, (v) => renderNode(v))}
           </div>
         ))}
       </div>
+      <div className="vis-topic-bar">
+        <IconButton icon={ChevronLeft} label="Back" kbd="Left" disabled={at === 0} onClick={() => go(at - 1)} />
+        {at < last
+          ? <Button variant="primary" aria-label={`Next: ${SCREENS[at + 1].ask}`} onClick={() => go(at + 1)}>{SCREENS[at + 1].ask}<ChevronRight aria-hidden="true" /></Button>
+          : <Button variant="primary" icon={BotMessageSquare} data-tip="Asks the coach to go on" onClick={() => void send(about(title, `I have been through it. Go on with: ${first}`))}>Start: {first}</Button>}
+      </div>
+      <div className="sr-only" aria-live="polite">{SCREENS[at].ask}</div>
     </div>
   );
 }
@@ -468,11 +599,11 @@ function Ask({ props }: R<'Ask'>) {
 
 /** True when a part of the drawing uses mark `m`: the key under the drawing names only the marks in it. */
 const uses = (v: unknown, m: Mark): boolean =>
-  Array.isArray(v) ? v.some((x) => uses(x, m)) : isEl(v) && ((v.typeName === 'Scene' && v.props.items.some((it: Item) => it.mark === m)) || v.props.marks?.[m]?.length > 0 || v.props.edgeMarks?.[m]?.length > 0 || Object.values(v.props).some((x) => uses(x, m)));
+  Array.isArray(v) ? v.some((x) => uses(x, m)) : isEl(v) && ((v.typeName === 'Scene' && v.props.items.some((it: Item) => it.mark === m)) || (v.typeName === 'NumberLine' && [...(v.props.points ?? []), ...(v.props.spans ?? [])].some((x) => x.mark === m)) || v.props.marks?.[m]?.length > 0 || v.props.edgeMarks?.[m]?.length > 0 || Object.values(v.props).some((x) => uses(x, m)));
 
 function Visual({ props, renderNode }: R<'Visual'>) {
   const used = MARKS.filter((m) => uses(props.children, m));
-  const key = used.some((m) => m !== 'now'); // one kind of highlight explains itself: the key is for the other marks
+  const key = used.some((m) => m !== 'now') && !props.children.some((c) => isEl(c) && c.typeName === 'Topic'); // one kind of highlight explains itself: the key is for the other marks (a Topic shows its picture on one screen of eight)
   return (
     <div className="vis" role="figure" aria-label={props.title}>
       <div className="vis-title">{props.title}</div>
@@ -482,4 +613,4 @@ function Visual({ props, renderNode }: R<'Visual'>) {
   );
 }
 
-export const VIEWS: { [K in keyof Props]: (p: R<K>) => ReactNode } = { Visual, Steps, Step, Arr, Bits, Grid, Vars, Tree, Graph, List, Scene, Calls, Quiz, Compare, Roadmap, Stage, Ask };
+export const VIEWS: { [K in keyof Props]: (p: R<K>) => ReactNode } = { Visual, Steps, Step, Arr, Bits, Grid, Vars, Tree, Graph, List, Scene, NumberLine, Calls, Quiz, Compare, Roadmap, Stage, Topic, Ask };

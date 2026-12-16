@@ -5,11 +5,20 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { BROWSERS, browserName } from './browsers';
 import { type Contest, endsAt, liveContest, loadContests } from './contests';
 import { SiteError, getJson, why } from './outside';
 import { APP_DIR, LcFn, Meta, P, PROBLEM_ID, Source, allTopics, isoLocal, listProblems, loadConfig, loadTaxonomy, writeFileAtomic, writeJson } from './store';
 
-export class LcError extends Error {}
+/** Where the window's button opens leetcode.com's sign-in page: the browser the gym reads the login from, or '' for his default one. */
+export interface SignIn { browser: string; name: string }
+export class LcError extends Error {
+  signIn?: SignIn; // set when signing in is the cure
+  constructor(msg: string, browser?: string) {
+    super(msg);
+    if (browser !== undefined) this.signIn = { browser, name: browser && browserName(browser) };
+  }
+}
 const fail = (msg: string): never => {
   throw new LcError(msg);
 };
@@ -288,17 +297,19 @@ const TODO: Record<SiteError['kind'], string> = {
   maintenance: 'It is not your code or this app. Try again when leetcode.com opens in your browser.',
   down: 'It is not your code or this app. Try again when leetcode.com opens in your browser.',
   busy: 'Wait a minute, then try again.',
-  blocked: 'Open leetcode.com in Brave or Chrome, see that it loads and that you are signed in there, then try again.',
+  blocked: 'Open leetcode.com in your browser, see that it loads and that you are signed in there, then try again.',
   refused: 'If it stays like this, the gym may need an update.',
 };
+
+let loginFrom = ''; // the browser the last login came from
 
 /** What he reads when LeetCode did not do its part. The first line says what is wrong and whose side it is on (the console's
  *  band shows it alone), the second what to do. `signedIn`: the call carried his login. */
 export function lcTrouble(e: unknown, signedIn = false): LcError {
   if (!(e instanceof SiteError)) return new LcError(`LeetCode: ${why(e, 'leetcode')}`);
   // an ended login gets 499 with a "403 Forbidden" page (seen 2026-12-16)
-  if (signedIn && e.kind === 'refused' && [401, 403, 499].includes(e.status)) return new LcError('LeetCode: your login has ended\nSign in to leetcode.com again in Brave or Chrome, then try again.');
-  return new LcError(`LeetCode: ${why(e, 'leetcode')}\n${TODO[e.kind]}`);
+  if (signedIn && e.kind === 'refused' && [401, 403, 499].includes(e.status)) return new LcError(`LeetCode: your login has ended\nSign in to leetcode.com again in ${browserName(loginFrom)}, then try again. The gym reads your login from there.`, loginFrom);
+  return new LcError(`LeetCode: ${why(e, 'leetcode')}\n${TODO[e.kind]}`, signedIn && e.kind === 'blocked' ? loginFrom : undefined);
 }
 
 const ask = (method: string, url: string, headers: Record<string, string>, body?: unknown) => {
@@ -336,28 +347,41 @@ export async function importLeetCode(ref: string, opts: { why?: string; topic?: 
   return writeLeetCodeProblem(d.question, opts);
 }
 
-const COOKIE_ERRORS: Record<string, string> = {
-  'no-browser': 'No Brave or Chrome profile was found: sign in to leetcode.com in Brave or Chrome first.',
-  'keyring-locked': "The desktop keyring is locked, so the browser's LeetCode login cannot be read: unlock it and try again.",
-  'signed-out': 'Neither Brave nor Chrome is signed in to leetcode.com: sign in in one of them, then try again.',
-  'no-module': 'python3 lacks a module needed to read the LeetCode login: sudo apt install python3-cryptography python3-secretstorage',
-  keychain: "macOS did not give out the browser's key, so its LeetCode login cannot be read. Try again and enter your Mac password when macOS asks about \"Safe Storage\": Allow asks again next time; Always Allow stops asking, for any program that asks the same way.",
-};
-
-/** His two LeetCode cookies, read from Brave or Chrome now. Kept in memory for one request; never stored, logged or printed. */
-async function login() {
-  noSync();
-  try {
-    // macOS asks for the Mac password before it gives out the browser's key (once, with Always Allow): time to type it
-    const { stdout } = await promisify(execFile)('python3', ['-I', path.join(APP_DIR, 'server', 'lc-cookies.py')], { timeout: process.platform === 'darwin' ? 120000 : 20000 });
-    const c = JSON.parse(stdout) as { LEETCODE_SESSION: string; csrftoken: string };
-    if (!c.LEETCODE_SESSION || !c.csrftoken) throw new Error();
-    return c;
-  } catch (e: any) {
-    // the helper prints one code word on stderr, never a cookie
-    return fail(COOKIE_ERRORS[String(e?.stderr ?? '').trim()] ?? "Could not read the LeetCode login from Brave or Chrome.");
+/** Why there is no login, in his words; `seen`: the browsers found on this computer. */
+export function loginError(code: string, seen: string[]): LcError {
+  const names = seen.map(browserName), found = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  switch (code) {
+    case 'no-browser': return new LcError(`LeetCode: no browser the gym can read was found\nSign in to leetcode.com in ${BROWSERS.slice(0, 4).map((b) => b.name).join(', ')} or another one built on them, then try again.`, '');
+    case 'signed-out': return new LcError(`LeetCode: you are not signed in\nLooked in ${found}. Sign in to leetcode.com in one of them, then try again.`, seen.length === 1 ? seen[0] : '');
+    case 'keyring-locked': return new LcError(`LeetCode: the desktop keyring is locked\nThe login in ${found} cannot be read until you unlock it. Then try again.`);
+    case 'no-module': return new LcError('LeetCode: python3 lacks a module needed to read the login\nsudo apt install python3-cryptography python3-secretstorage');
+    case 'keychain': return new LcError(`LeetCode: macOS did not give out the key of ${found}\nTry again and enter your Mac password when macOS asks about "Safe Storage": Allow asks again next time; Always Allow stops asking, for any program that asks the same way.`);
+    default: return new LcError(`LeetCode: the login could not be read${found ? `\nLooked in ${found}. Sign in to leetcode.com again there, then try again.` : ''}`, seen[0] ?? '');
   }
 }
+
+async function readLogin(...args: string[]) {
+  noSync();
+  let stdout: string;
+  try {
+    // macOS asks for the Mac password before it gives out the browser's key (once, with Always Allow): time to type it
+    ({ stdout } = await promisify(execFile)('python3', ['-I', path.join(APP_DIR, 'server', 'lc-cookies.py'), ...args], { timeout: process.platform === 'darwin' ? 120000 : 20000 }));
+  } catch (e: any) {
+    const [code, seen = ''] = String(e?.stderr ?? '').split('\n'); // a code word and browser ids, never a cookie
+    throw loginError(code.trim(), seen.split(' ').filter(Boolean));
+  }
+  return JSON.parse(stdout) as { LEETCODE_SESSION: string; csrftoken: string; browser: string };
+}
+
+/** His two LeetCode cookies, read from his browser now. Kept in memory for one request; never stored, logged or printed. */
+async function login() {
+  const c = await readLogin();
+  loginFrom = c.browser;
+  return c;
+}
+
+/** Is there a login, and in which browser? Reads no cookie value and asks LeetCode nothing. */
+export const loginStatus = () => readLogin('--check').then(({ browser }) => ({ browser, name: browserName(browser) }), (e: LcError) => ({ error: e.message, signIn: e.signIn }));
 
 // ---- no submissions to a live contest ---------------------------------------
 

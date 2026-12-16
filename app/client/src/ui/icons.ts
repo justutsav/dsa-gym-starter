@@ -4,7 +4,7 @@
 export {
   AlarmClock, ArrowDown, ArrowDownToLine, ArrowRight, ArrowUp, ArrowUpFromLine, ArrowUpDown, Bold, BookmarkPlus, BookOpen, BotMessageSquare, Bug, Check, ChevronDown,
   ChevronLeft, ChevronRight, ChevronUp, CircleAlert, CircleCheck, CircleX, Clock, Code, Copy, Download, Dumbbell, Ellipsis, Eye, EyeOff,
-  FileCode, FileText, FileX, FolderOpen, GitBranchPlus, GraduationCap, Grid3x3, History, Info, Keyboard, Laptop, Layers,
+  Flag, FileCode, FileText, FileX, FolderOpen, GitBranchPlus, GraduationCap, Grid3x3, History, Info, Keyboard, Laptop, Layers,
   ImagePlus, LayoutGrid, LayoutPanelLeft, Lightbulb, Link, List, ListChecks, Loader, Lock, Maximize, Maximize2, MessageSquare, MessageSquareCode, Minimize2, Minus,
   Move, Network, NotebookPen, PanelBottom, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose, PanelRightOpen, Pause, Pencil, Pin, Play, Plus, Redo2, RefreshCw, RotateCw, Route, ScanSearch,
   Search, Send, Settings2, Shapes, Sparkles, Sprout, Square, SquareCode, SquareSplitHorizontal, SquareTerminal, Target, TextAlignStart, ThumbsUp,

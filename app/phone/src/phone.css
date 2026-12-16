@@ -1,95 +1,194 @@
-/* The phone page: the gym's colours and fonts at phone sizes (tokens.css, "phone sizes"). Every class is ph-. */
-html, body { height: auto; min-height: 100%; }
+/* The phone page: the gym's colours and fonts at phone sizes (tokens.css, "phone sizes"). Every class is ph-. The sheets
+   are portaled to the body (Sheet.tsx), so their rules do not depend on .ph. Sizes the sketch fixed that tokens.css does
+   not have (the 40 px hero time, the 52 px switch, the sheet's 24 px corners) are written here. */
+ul, ol { margin: 0; padding: 0; list-style: none; } /* base.css resets headings and paragraphs only */
+html, body { height: auto; min-height: 100%; -webkit-tap-highlight-color: transparent; } /* Android's blue box on a tap; :active shows the press */
 body { overflow: auto; font-size: var(--ph-fs-body); }
 .ph { display: flex; flex-direction: column; gap: 14px; max-width: 560px; margin: 0 auto; padding: 4px var(--ph-pad) 32px; }
-.ph .lucide { width: 20px; height: 20px; }
+.ph .lucide, .ph-layer .lucide { width: 20px; height: 20px; }
+.ph-grow { flex: 1; min-width: 0; }
+.ph-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for TalkBack only */
+@keyframes ph-spin { to { transform: rotate(360deg); } }
+.ph-spin { animation: ph-spin 1.1s linear infinite; }
 
 .ph-head { display: flex; align-items: center; gap: 6px; min-height: 56px; }
 .ph-title { display: grid; flex: 1; min-width: 0; margin-left: 4px; }
 .ph-head h1 { font-size: var(--ph-fs-title); font-weight: 600; line-height: 1.2; }
-.ph .ph-mark { flex: none; width: 28px; height: 28px; }
+.ph-mark { flex: none; width: 28px; height: 28px; }
 .ph-mark-out { fill: var(--accent); }
 .ph-mark-in { fill: var(--heat-3); }
 .ph-stamp { display: flex; flex-wrap: wrap; column-gap: 8px; color: var(--text-3); font-size: var(--ph-fs-meta); }
 .ph-err { display: inline-flex; align-items: center; gap: 4px; color: var(--wa); }
-.ph .ph-err .lucide { width: 14px; height: 14px; }
+.ph-err .lucide { width: 14px; height: 14px; }
 .ph-icon { display: grid; place-items: center; width: var(--ph-target); height: var(--ph-target); border-radius: var(--ph-r-sm); color: var(--text-2); }
 .ph-icon:active { background: var(--hover); }
+.ph-icon[disabled] { color: var(--text-3); }
 
 .ph-warn { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; border: 1px solid var(--line-strong); border-radius: var(--ph-r); background: var(--raised); }
 .ph-warn[role="alert"] { border-color: var(--wa); background: var(--wa-bg); } /* nothing rings until he allows it */
 .ph-warn p { flex: 1; font-size: var(--ph-fs-label); line-height: 1.35; }
 
-.ph-btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--ph-target); padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--ph-r-sm); background: var(--raised); font-weight: 500; }
+.ph-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--ph-target); padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--ph-r-sm); background: var(--raised); font-weight: 500; }
 .ph-btn:active { background: var(--hover); }
 .ph-btn[disabled] { color: var(--text-3); }
+.ph-btn[aria-expanded="true"] { background: var(--hover); }
 .ph-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .ph-btn-primary:active { background: var(--accent-hover); }
 
-.ph-alarm { display: grid; gap: 12px; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: var(--ph-r); background: var(--surface); }
-.ph-alarm-row { position: relative; display: flex; align-items: center; gap: 12px; min-height: var(--ph-target); }
-.ph-alarm b { display: block; font-size: var(--ph-fs-emph); font-weight: 600; }
-.ph-alarm small { display: block; margin-top: 2px; color: var(--text-2); font-size: var(--ph-fs-label); }
-.ph-alarm input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.ph-switch { position: relative; flex: none; width: 48px; height: 28px; border-radius: var(--r-pill); background: var(--line-strong); }
-.ph-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--text-2); }
-.ph-alarm input:checked + .ph-switch { background: var(--accent); }
-.ph-alarm input:checked + .ph-switch::after { left: 23px; background: var(--on-accent); }
-.ph-alarm input:focus-visible + .ph-switch { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* amber: a contest running now (and the time left on the page) */
+.ph-running { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border-radius: var(--ph-r); background: var(--tle-bg); font-size: var(--ph-fs-label); }
 
-.ph-picks { display: grid; grid-template-columns: repeat(4, minmax(var(--ph-target), 1fr)) auto; gap: 6px; }
-/* on = a raised chip, the logo in its colour and a tick; off = a dashed outline and a faded logo. No chalk: four chalk
-   fills would outshout the one chalk action. */
-.ph-chip { position: relative; display: grid; place-items: center; min-width: 0; min-height: var(--ph-target); padding: 0 8px; border: 1px dashed var(--line-strong); border-radius: var(--ph-r-sm); color: var(--text-3); font-size: var(--ph-fs-label); font-weight: 500; white-space: nowrap; }
-.ph .ph-chip .ph-logo { width: 20px; height: 20px; opacity: 0.4; }
-.ph-chip[aria-pressed="true"] { border: 1px solid var(--line-strong); background: var(--raised); color: var(--text); }
-.ph .ph-chip[aria-pressed="true"] .ph-logo { opacity: 1; }
-.ph .ph-chip .lucide { position: absolute; top: 3px; right: 3px; width: 11px; height: 11px; stroke-width: 3; color: var(--text); }
-.ph-chip-rated { padding: 0 10px; }
-@media (max-width: 359px) { .ph-picks { grid-template-columns: repeat(4, minmax(var(--ph-target), 1fr)); } .ph-chip-rated { grid-column: 1 / -1; } }
+.ph-running + .ph-line { margin-top: 6px; }
 
-.ph-list h2 { padding: 14px 0 6px; color: var(--text-3); font-size: var(--ph-fs-label); font-weight: 500; }
-.ph-list ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-.ph-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) var(--ph-target); align-items: center; gap: 10px; min-height: 64px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.ph-when { display: grid; }
-.ph-when b { font-size: var(--ph-fs-emph); font-weight: 600; }
-.ph-when small { color: var(--text-2); font-size: var(--ph-fs-meta); }
-.ph-main { display: grid; align-content: center; min-width: 0; min-height: var(--ph-target); }
-.ph-main b { display: -webkit-box; overflow: hidden; font-weight: 500; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.ph-main small { display: flex; flex-wrap: wrap; column-gap: 8px; color: var(--text-3); font-size: var(--ph-fs-meta); }
-.ph-pf { display: inline-flex; align-items: center; gap: 4px; vertical-align: bottom; }
-.ph-main small em { color: var(--text-2); font-style: normal; font-weight: 600; }
-.ph-bell { display: grid; place-items: center; width: var(--ph-target); height: var(--ph-target); border-radius: var(--ph-r-sm); color: var(--text); }
+/* the timeline: one line down the page, a stop per contest; the next one is opened up */
+.ph-line { --ph-node: 44px; --ph-gap: 14px; position: relative; display: grid; gap: 0; }
+.ph-line::before { content: ''; position: absolute; top: 22px; bottom: 22px; left: calc(var(--ph-node) / 2 - 1px); width: 2px; background: var(--line); }
+.ph-line > li { position: relative; }
+.ph-next, .ph-stop { display: grid; grid-template-columns: var(--ph-node) minmax(0, 1fr); column-gap: var(--ph-gap); }
+.ph-next { padding-bottom: 12px; }
+.ph-stop { grid-template-columns: var(--ph-node) minmax(0, 1fr) var(--ph-target); align-items: center; padding: 8px 0; }
+.ph-node { position: relative; display: grid; place-items: center; align-self: start; width: var(--ph-node); height: var(--ph-node); border: 1px solid var(--line-strong); border-radius: 50%; background: var(--raised); }
+.ph-stop .ph-node { width: 34px; height: 34px; margin: 5px; background: var(--ground); align-self: center; }
+.ph-next .is-next { border: 2px solid var(--accent); background: var(--surface); }
+.ph-body { display: grid; gap: 2px; min-width: 0; }
+.ph-card-top { display: flex; align-items: center; justify-content: space-between; min-height: var(--ph-target); }
+.ph-tag { font-size: var(--ph-fs-emph); font-weight: 600; }
+.ph-next h2 { margin-top: 10px; font-size: var(--ph-fs-title); font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+/* a name is a link with a tap area of 44 px (the padding), its box pulled back so the small line sits 2 px under it;
+   the next contest's name is never cut: it wraps as long as it needs */
+.ph-next h2 a, .ph-name, .ph-running-body a { display: flex; align-items: center; min-width: 0; }
+.ph-next h2 a { font-weight: 600; padding: 9px 0; margin: -9px 0; }
+.ph-name { font-weight: 500; padding: 12px 0; margin: -12px 0; }
+.ph-running-body a { padding: 13px 0; margin: -13px 0; } /* 44 px tap area with its line */
+.ph-next h2 a span { display: block; min-width: 0; overflow-wrap: anywhere; }
+.ph-name span, .ph-running-body a span { display: -webkit-box; min-width: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ph-when { margin-top: 2px; color: var(--text-2); }
+.ph-when b { color: var(--text); font-size: var(--ph-fs-body); }
+.ph-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; color: var(--text-3); font-size: var(--ph-fs-meta); }
+.ph-meta .is-rated { color: var(--text-2); font-weight: 600; }
+.ph-left { margin: 14px 0 16px; font-size: 40px; line-height: 1.05; font-stretch: 118%; font-weight: 600; letter-spacing: -0.02em; }
+.ph-stop small, .ph-stop .ph-body small { color: var(--text-3); font-size: var(--ph-fs-meta); }
+.ph-stop .ph-body a { font-weight: 500; }
+
+/* what remind him and when: a stop per reminder, Starts last; a tap on a stop opens it */
+.ph-rail { display: grid; margin: 0 -6px; }
+.ph-rail li { position: relative; }
+.ph-rail li + li::before { content: ''; position: absolute; top: 15px; right: 50%; width: 100%; height: 2px; background: var(--line-strong); }
+.ph-rail li:first-child::before { display: none; }
+.ph-rail li > * { position: relative; z-index: 1; display: grid; justify-items: center; align-content: start; gap: 2px; width: 100%; min-height: 78px; border-radius: var(--ph-r-sm); color: inherit; text-align: center; }
+.ph-rail button:active, .ph-rail a:active { background: var(--hover); }
+.ph-rail i { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 4px; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--raised); }
+.ph-rail i .lucide { width: 16px; height: 16px; }
+.ph-rail b { font-size: var(--ph-fs-label); white-space: nowrap; }
+.ph-rail small { color: var(--text-3); font-size: var(--ph-fs-meta); white-space: nowrap; }
+.ph-rail .is-off i { border-style: dashed; color: var(--text-3); }
+.ph-rail .is-off b { color: var(--text-3); }
+.ph-rail .is-past b, .ph-rail .is-past i { color: var(--text-3); }
+.ph-rail .is-now i { width: 14px; height: 14px; margin: 9px 0 13px; border: 3px solid var(--surface); background: var(--tle); box-shadow: 0 0 0 1px var(--tle); }
+.ph-rail .is-now b { color: var(--tle); }
+.ph-rail .is-start i { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+
+.ph-day-head { padding: 24px 0 8px calc(var(--ph-node) + var(--ph-gap)); }
+.ph-day-head h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-size: var(--ph-fs-label); }
+.ph-day-head h3 span { color: var(--text-2); font-weight: 600; }
+.ph-day-head h3 small { color: var(--text-3); }
+.ph-stop small.num { overflow-wrap: anywhere; }
+
+/* a bell: filled when a reminder will come; grey when none can any more */
+.ph-bell { position: relative; z-index: 1; display: grid; place-items: center; width: var(--ph-target); height: var(--ph-target); border-radius: var(--ph-r-sm); color: var(--text); }
 .ph-bell[aria-pressed="false"], .ph-bell:disabled, .ph-bell.is-late { color: var(--text-3); }
 .ph-bell:active { background: var(--hover); }
 
 .ph-empty { display: grid; justify-items: center; gap: 12px; padding: 32px 0; color: var(--text-2); text-align: center; }
-/* nothing here yet: a dashed outline (DESIGN.md 2) */
+/* nothing here yet: a dashed outline */
 .ph-empty-mark { display: grid; place-items: center; width: 64px; height: 64px; border: 1.5px dashed var(--line-strong); border-radius: 50%; color: var(--text-3); }
 .ph .ph-empty-mark .lucide { width: 26px; height: 26px; }
 
-/* the update card (Update.tsx): a newer release with an .apk */
-.ph-update { display: grid; gap: 6px; padding: 8px 8px 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--ph-r); background: var(--surface); }
-.ph-update-head { display: flex; align-items: center; gap: 10px; }
-.ph-update-head b { flex: 1; font-size: var(--ph-fs-emph); font-weight: 600; }
-.ph-update small { color: var(--text-2); font-size: var(--ph-fs-label); }
-.ph-update ul { margin: 0; padding: 0 6px 0 18px; color: var(--text-2); font-size: var(--ph-fs-label); line-height: 1.4; }
-.ph-update-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 4px 6px 0 0; }
+/* the sheets: they come up from the bottom over a dimmed page; the scrim, a pull or Escape closes them */
+.ph-layer { position: fixed; inset: 0; z-index: 10; user-select: none; -webkit-user-drag: none; } /* a pull is a pull, not a text drag */
+.ph-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--ground) 70%, transparent); transition: opacity var(--t-med) var(--ease); }
+.ph-sheet { position: absolute; inset: auto 0 0; display: grid; max-width: 560px; max-height: 90%; margin: 0 auto; overflow: hidden auto; padding: 0 var(--ph-pad) calc(24px + env(safe-area-inset-bottom));
+  border: 1px solid var(--line-strong); border-bottom: 0; border-radius: 24px 24px 0 0; background: var(--surface); transition: transform var(--t-med) var(--ease); scrollbar-width: none; }
+.ph-sheet:focus { outline: none; }
+.ph-grab { position: sticky; top: 0; z-index: 1; display: grid; place-items: center; height: 28px; margin: 0 calc(-1 * var(--ph-pad)); background: var(--surface); cursor: grab; touch-action: none; }
+.ph-grab, .ph-sheet-title { touch-action: none; }
+.ph-grab i { width: 40px; height: 4px; border-radius: var(--r-pill); background: var(--line-strong); }
 
-/* platform logos (Simple Icons via client/src/ui/platform-paths.ts) in their own colours */
-.ph .ph-logo { flex: none; width: 14px; height: 14px; }
-.ph-pf-leetcode { color: var(--pf-leetcode); } .ph-pf-codeforces { color: var(--pf-codeforces); }
-.ph-pf-codechef { color: var(--pf-codechef); } .ph-pf-hackerrank { color: var(--pf-hackerrank); }
+.ph-opts { display: grid; gap: 12px; }
+.ph-opts h2 { padding-top: 6px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.ph-line-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; }
+.ph-line-row b { flex: 1; font-weight: 500; }
+.ph-line-row h2 { flex: 1; padding: 0; }
+.ph-note { color: var(--text-2); font-size: var(--ph-fs-label); line-height: 1.4; }
 
-/* the next contest: its countdown is the biggest thing on the screen; the bell says if it rings and when */
-.ph-hero { display: grid; gap: 6px; padding: 14px 14px 12px; border: 1px solid var(--line-strong); border-radius: var(--ph-r); background: var(--surface); }
-.ph-hero-top { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--ph-fs-label); }
-.ph-hero-name { display: -webkit-box; overflow: hidden; min-height: var(--ph-target); align-content: center; font-size: var(--ph-fs-emph); font-weight: 600; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.ph-hero-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.ph-count { font-size: var(--ph-fs-title); font-weight: 600; }
-.ph-ring { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px 0 10px; border: 1px solid var(--line); border-radius: var(--r-pill); color: var(--text-3); font-size: var(--ph-fs-label); }
-.ph-ring.is-on { background: var(--raised); border-color: var(--line-strong); color: var(--text); font-weight: 600; }
-.ph .ph-ring .lucide { width: 16px; height: 16px; }
+/* the switch: 52 x 44 px, chalk when on */
+.ph-switch { position: relative; flex: none; width: 52px; height: 44px; }
+.ph-switch::before { content: ''; position: absolute; inset: 7px 0; border-radius: var(--r-pill); background: var(--line-strong); }
+.ph-switch i { position: absolute; top: 11px; left: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--text-2); transition: transform var(--t-fast) var(--ease); }
+.ph-switch[aria-checked="true"]::before { background: var(--accent); }
+.ph-switch[aria-checked="true"] i { background: var(--on-accent); transform: translateX(22px); }
+
+/* one choice out of a few: the chosen one raised; a 40 px segment in a 48 px track */
+.ph-seg { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 4px; padding: 4px; border-radius: var(--ph-r-sm); background: var(--raised); }
+.ph-seg button { min-height: 40px; text-align: center; border-radius: calc(var(--ph-r-sm) - 4px); color: var(--text-2); font-size: var(--ph-fs-label); white-space: nowrap; }
+.ph-seg.is-small button { font-size: 13px; letter-spacing: -0.01em; }
+.ph-seg button[aria-checked="true"] { background: var(--line-strong); box-shadow: inset 0 0 0 1px var(--text-2); color: var(--text); font-weight: 600; }
+.ph-more { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--ph-r); background: var(--ground); }
+.ph-more-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 8px; }
+.ph-more-row b { font-weight: 500; }
+
+/* a list of choices: the chosen one ticked */
+.ph-choices { display: grid; }
+.ph-choices h3 { padding-bottom: 4px; color: var(--text-3); font-size: var(--ph-fs-meta); font-weight: 500; }
+.ph-choices button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; border-bottom: 1px solid var(--line); text-align: left; }
+.ph-choices button:last-child { border-bottom: 0; }
+.ph-choices button[aria-checked="true"] { font-weight: 600; }
+.ph-choices .lucide { width: 18px; height: 18px; }
+
+/* the Options rows */
+.ph-items { display: grid; }
+.ph-items li { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+.ph-items li:last-child { border-bottom: 0; }
+.ph-item { display: flex; flex: 1; align-items: center; gap: 14px; min-width: 0; min-height: 68px; text-align: left; }
+.ph-item-text { display: grid; flex: 1; min-width: 0; }
+.ph-item-text b { font-size: var(--ph-fs-emph); font-weight: 500; }
+.ph-item-text small { color: var(--text-2); font-size: var(--ph-fs-label); }
+.ph-item > .lucide { color: var(--text-3); }
+.ph-tile { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--ph-r-sm); background: var(--raised); color: var(--text-3); }
+.ph-items li:not(.is-off) .ph-tile { color: var(--text); }
+.ph-items li.is-off .ph-item-text b { color: var(--text-2); }
+
+.ph-item:active, .ph-choices button:active, .ph-chip:active { background: var(--hover); }
+.ph-seg button:active, .ph-name:active, .ph-next h2 a:active { color: var(--text-2); }
+
+/* the platform chips: on = raised with the logo in its colour and a tick; off = dashed and the logo faded */
+.ph-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ph-chip { position: relative; display: grid; place-items: center; gap: 6px; min-height: 68px; padding: 12px 0 9px; border: 1px dashed var(--line-strong); border-radius: var(--ph-r-sm); color: var(--text-3); }
+.ph-chip .ph-logo { opacity: 0.4; }
+.ph-chip small { font-size: 12px; letter-spacing: -0.01em; }
+.ph-chip .lucide { position: absolute; top: 6px; right: 6px; width: 12px; height: 12px; stroke-width: 3; }
+.ph-chip[aria-pressed="true"] { border-style: solid; background: var(--raised); color: var(--text); }
+.ph-chip[aria-pressed="true"] .ph-logo { opacity: 1; }
+
+/* the update sheet: the mark, the version, Update now; Later and What's new side by side; What's new opens above them */
+.ph-up { display: grid; justify-items: center; gap: 8px; padding-top: 8px; text-align: center; }
+.ph-up h2 { margin-top: 8px; font-size: var(--ph-fs-title); font-weight: 600; }
+.ph-up p { margin-bottom: 12px; color: var(--text-2); }
+.ph-up-tile { display: grid; place-items: center; width: 64px; height: 64px; border: 1px solid var(--line-strong); border-radius: var(--ph-r); background: var(--raised); }
+.ph-up-go { position: relative; overflow: hidden; width: 100%; }
+.ph-up-go span { position: relative; }
+.ph-up-go.is-loading { background: var(--raised); border-color: var(--line-strong); color: var(--text); }
+.ph-up-go i { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); transform-origin: left; transition: transform var(--t-med) linear; }
+.ph-up-go:disabled { cursor: default; }
+.ph-up-alert { color: var(--wa); font-size: var(--ph-fs-label); line-height: 1.35; }
+.ph-up-link { display: grid; place-items: center; min-height: var(--ph-target); padding: 0 16px; color: var(--text-2); font-size: var(--ph-fs-label); text-decoration: underline; }
+.ph-news { display: grid; width: 100%; padding: 4px 0; text-align: left; }
+.ph-news li { min-height: 36px; padding: 6px 0; border-bottom: 1px solid var(--line); color: var(--text-2); font-size: var(--ph-fs-label); line-height: 1.4; }
+.ph-news li:last-child { border-bottom: 0; }
+.ph-up-foot { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; width: 100%; }
+.ph-running-body { display: grid; min-width: 0; }
+.ph-running-body a { font-weight: 600; }
+.ph-running-body small { color: var(--tle); font-size: var(--ph-fs-meta); }
 
 /* About: the mark, the version, the laptop app, the platforms' contest pages */
 .ph-about { display: grid; gap: 10px; margin-top: 16px; }
@@ -97,33 +196,24 @@ body { overflow: auto; font-size: var(--ph-fs-body); }
 .ph-about-head b { display: block; font-weight: 600; }
 .ph-about-head small { color: var(--text-3); font-size: var(--ph-fs-meta); }
 .ph-about .ph-btn { gap: 8px; padding: 0 14px; font-size: var(--ph-fs-label); }
-.ph .ph-about .ph-btn .lucide { width: 16px; height: 16px; }
+.ph-about .ph-btn .lucide { width: 16px; height: 16px; }
 .ph-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ph-link { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: var(--ph-target); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--ph-r-sm); color: var(--text-2); font-size: var(--ph-fs-label); }
 .ph-link:active { background: var(--hover); }
-.ph .ph-link .ph-logo { width: 16px; height: 16px; }
-.ph .ph-link .lucide { width: 14px; height: 14px; margin-left: auto; color: var(--text-3); }
+.ph-link .ph-logo { width: 16px; height: 16px; }
+.ph-link .lucide { width: 14px; height: 14px; margin-left: auto; color: var(--text-3); }
 
-/* the settings sheet: comes up from the bottom over a dimmed page; the scrim or the cross closes it */
-.ph-scrim { position: fixed; inset: 0; z-index: 10; background: var(--ground); opacity: 0.7; animation: ph-fade var(--t-med) var(--ease); }
-.ph-sheet { position: fixed; inset: auto 0 0; z-index: 11; display: grid; gap: 12px; max-width: 560px; max-height: 88vh; margin: 0 auto; overflow-y: auto;
-  padding: 4px var(--ph-pad) 24px; border: 1px solid var(--line-strong); border-bottom: 0; border-radius: var(--ph-r) var(--ph-r) 0 0; background: var(--surface);
-  animation: ph-up var(--t-med) var(--ease); }
-.ph-set-note { color: var(--text-2); font-size: var(--ph-fs-label); line-height: 1.4; }
-.ph-sheet-head { display: flex; align-items: center; justify-content: space-between; min-height: 52px; }
-.ph-sheet-head h2 { font-size: var(--ph-fs-emph); font-weight: 600; }
-.ph-sheet h3 { display: flex; align-items: center; gap: 8px; padding-top: 6px; color: var(--text-2); font-size: var(--ph-fs-label); font-weight: 500; }
-.ph .ph-sheet h3 .lucide { width: 16px; height: 16px; }
-.ph-set { display: grid; gap: 6px; }
-.ph-set-name { color: var(--text-3); font-size: var(--ph-fs-meta); }
-/* one choice: the chosen segment raised, with a chalk outline (a sheet of five choices filled with chalk was all white) */
-.ph-seg { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; padding: 3px; border: 1px solid var(--line); border-radius: var(--ph-r-sm); background: var(--ground); }
-.ph-seg button { display: grid; place-items: center; min-width: 0; min-height: var(--ph-target); border-radius: calc(var(--ph-r-sm) - 3px); color: var(--text-2); font-size: var(--ph-fs-label); font-weight: 500; transition: background-color var(--t-fast) var(--ease); }
-.ph-seg button:active { background: var(--hover); }
-.ph-seg button[aria-checked="true"] { background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); font-weight: 600; }
-.ph-test { justify-self: start; }
-@keyframes ph-up { from { transform: translateY(100%); } }
-@keyframes ph-fade { from { opacity: 0; } }
+/* a narrow phone: a 34 px column and 11 px stop labels (the rail is the tightest line of the page) */
+@media (max-width: 359px) {
+  .ph-line { --ph-node: 34px; --ph-gap: 10px; }
+  .ph-line::before { top: 17px; bottom: 17px; }
+  .ph-stop { grid-template-columns: var(--ph-node) minmax(0, 1fr) var(--ph-target); }
+  .ph-stop .ph-node { margin: 0; }
+  .ph-rail small { font-size: 11px; }
+  .ph-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ph-chip { grid-template-columns: auto minmax(0, 1fr); justify-items: start; gap: 8px; min-height: 48px; padding: 0 10px; }
+  .ph-chip .lucide { top: 18px; }
+}
 
 /* The launch splash ("Chalk draw", as the laptop app's: client/src/styles/shell.css, its rules there). The markup and
    its script are inline in index.html, so it is on screen before the app's script. Once per cold start (.is-go); with
@@ -161,6 +251,11 @@ body { overflow: auto; font-size: var(--ph-fs-body); }
 @keyframes ph-sp-in { to { opacity: 1; } }
 @keyframes ph-sp-fill { to { transform: scaleX(1); } }
 
+/* reduced motion: no slide, no spin, no fade; the content stays */
+@media (prefers-reduced-motion: reduce) {
+  .ph-sheet, .ph-scrim, .ph-switch i, .ph-up-go i { transition: none; }
+  .ph-spin { animation: none; }
+}
+
 /* iPhone: the page runs under the clock and the home bar (viewport-fit=cover) */
 [data-system="ios"] .ph { padding-top: calc(4px + env(safe-area-inset-top)); padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
-[data-system="ios"] .ph-sheet { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }

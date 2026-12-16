@@ -18,7 +18,8 @@ import { ViewBoundary } from './shell/ViewBoundary';
 import { UpdateCard } from './shell/UpdateCard';
 import { HeaderSlots } from './shell/ViewHeader';
 import { Chip, clock, dayTime, DialogHost, Level, openDialog, ProblemRefs, toast, ToastHost, TooltipHost, topicName } from './ui';
-import { Dumbbell, Grid3x3, LayoutPanelLeft, ListChecks, Network, NotebookPen, Puzzle, Settings2, Timer as TimerIcon, Trophy, UserRound } from './ui/icons';
+import { ArrowRight, Dumbbell, Grid3x3, LayoutPanelLeft, ListChecks, Network, NotebookPen, Puzzle, Route, Settings2, Timer as TimerIcon, Trophy, UserRound } from './ui/icons';
+import type { PlanView } from '../../shared/plan';
 import { useNow } from './util';
 
 export interface ProblemRow {
@@ -30,7 +31,8 @@ export interface ProblemRow {
 }
 export interface Boot {
   problems: ProblemRow[];
-  state: { currentProblem: string | null };
+  state: { currentProblem: string | null; shownAt?: string };
+  plan: PlanView | null; // the coach's newest decision (shared/plan.ts): Problems, the Dashboard, the clock and Next follow it
   taxonomy: { topicGroups: { group: string; topics: string[] }[]; mistakeTags: { tag: string; meaning: string }[] };
   settings: { coachReviews: boolean; scoring: any };
   setupDone: boolean;
@@ -39,10 +41,10 @@ export interface Boot {
 }
 
 export const VIEWS = [
+  { id: 'dashboard', label: 'Dashboard', icon: Grid3x3 },
   { id: 'practice', label: 'Practice', icon: Dumbbell },
   { id: 'problems', label: 'Problems', icon: ListChecks },
   { id: 'notes', label: 'Notes', icon: Network },
-  { id: 'dashboard', label: 'Dashboard', icon: Grid3x3 },
   { id: 'learnings', label: 'Learnings', icon: NotebookPen },
   { id: 'contests', label: 'Contests', icon: Trophy },
 ] as const;
@@ -51,9 +53,13 @@ const viewFromHash = (): View => VIEWS.find((v) => location.hash === `#/${v.id}`
 
 /** One chip, one place, always last in the top bar. On Practice: the counter since the problem was first opened.
  *  Elsewhere: the open problem's name, a link back to Practice, with the counter while under 24 h. Nothing open: a dashed slot.
- *  Over 24 h, Practice too drops the counter and says how many days ago it was opened. */
-function Timer({ onPractice, title, openedAt }: { onPractice: boolean; title: string | null; openedAt: string | null }) {
+ *  Over 24 h, Practice too drops the counter and says how many days ago it was opened.
+ *  `next`: the plan's problem, when it is another one. It takes the chip once the open problem is done or a day old. */
+function Timer({ onPractice, title, openedAt, done, next, onNext }: { onPractice: boolean; title: string | null; openedAt: string | null; done: boolean; next: string | null; onNext(): void }) {
   const now = useNow(1000);
+  if (next && (!title || !openedAt || done || now - Date.parse(openedAt) > 86400000)) {
+    return <button type="button" className="timer" data-next onClick={onNext} data-tip={`Your plan: ${next} is next`}><ArrowRight aria-hidden="true" /><span className="timer-name">Now: {next}</span></button>;
+  }
   if (!title || !openedAt) {
     return <div className="timer is-empty" data-tip="No problem open" role="img" aria-label="No problem open"><TimerIcon aria-hidden="true" /><span className="dash">–</span></div>;
   }
@@ -111,14 +117,22 @@ export function App() {
       setBoot(b);
       // home screen: the problem he was on, else the first one not yet solved
       const known = b.problems.find((p) => p.id === b.state.currentProblem);
-      setCurrent((known ?? b.problems.find((p) => p.status !== 'solved') ?? b.problems[0])?.id ?? null);
+      // a plan made since that one came on screen wins, and so does one whose problem is not the solved one left open
+      const planned = b.plan?.now && (!known || known.status === 'solved' || Date.parse(b.plan.ts) > Date.parse(b.state.shownAt ?? '1970')) ? b.plan.now : null;
+      setCurrent(planned ?? (known ?? b.problems.find((p) => p.status !== 'solved') ?? b.problems[0])?.id ?? null);
     }, (e) => setError(e.message));
     const onHash = () => setView(viewFromHash());
     addEventListener('hashchange', onHash);
     const off = onMessage((msg) => {
-      if (msg.t === 'changed' && !msg.what?.every((w: string) => w === 'advice' || w === 'visuals')) { // the Advice and Visuals tabs load their own cards
+      if (msg.t === 'changed' && !msg.what?.every((w: string) => w === 'advice' || w === 'visuals' || w === 'code')) { // the Advice and Visuals tabs load their own cards
         refresh();
         setDataVersion((v) => v + 1);
+      }
+      if (msg.t === 'changed' && msg.what?.includes('plan')) {
+        api<Boot>('GET', 'boot').then((b) => {
+          const p = b.problems.find((x) => x.id === b.plan?.now);
+          if (p) toast({ tone: 'info', icon: Route, message: <>Plan updated. Now: <b>{p.title}</b></>, action: { label: 'Open', run: () => open(p.id) } });
+        }, () => {});
       }
       if (msg.t === 'new-problem') {
         // topic and level come with the message since 2026-11-21; an older server sends neither
@@ -163,7 +177,8 @@ export function App() {
     hint: () => dock.current?.hint(), newProblem: () => dock.current?.newProblem(), // from the collapsed rail too
   });
   const refs = useMemo(() => ({ problems: boot?.problems ?? [], open }), [boot, open]);
-  const title = boot?.problems.find((p) => p.id === current)?.title ?? null;
+  const here = boot?.problems.find((p) => p.id === current) ?? null;
+  const planned = boot?.plan?.now && boot.plan.now !== current ? boot.problems.find((p) => p.id === boot.plan!.now) ?? null : null;
 
   const reset = () => {
     resetLayout(); // every usePane value, the dock width included, goes back to its default
@@ -199,7 +214,7 @@ export function App() {
         <header className="topbar">
           <h1 className="topbar-title vh-default">{VIEWS.find((v) => v.id === view)!.label}</h1>
           {VIEWS.map((v) => <div key={v.id} className="vh-slot" hidden={view !== v.id} ref={slotRef(v.id)} />)}
-          <Timer onPractice={view === 'practice'} title={title} openedAt={openedAt} />
+          <Timer onPractice={view === 'practice'} title={here?.title ?? null} openedAt={openedAt} done={here?.status === 'solved' || here?.status === 'studied'} next={planned?.title ?? null} onNext={() => planned && open(planned.id)} />
         </header>
         {/* keyed: it reads his filters when it mounts, so it mounts again when he leaves the page that changes them; quiet there, the notices go on */}
         <ContestBar key={view === 'contests' ? 'page' : 'bar'} quiet={view === 'contests'} data={contests} onOpen={() => go('contests')} />
@@ -215,7 +230,7 @@ export function App() {
                 </div>
                 {visited.has('problems') && <div className="view" data-view="problems" hidden={view !== 'problems'}><ViewBoundary name="Problems"><Problems boot={boot} current={current} onOpen={open} /></ViewBoundary></div>}
                 {visited.has('notes') && <div className="view" data-view="notes" hidden={view !== 'notes'}><ViewBoundary name="Notes"><Notes dataVersion={dataVersion} /></ViewBoundary></div>}
-                {visited.has('dashboard') && <div className="view" data-view="dashboard" hidden={view !== 'dashboard'}><ViewBoundary name="Dashboard"><Dashboard dataVersion={dataVersion} current={current} /></ViewBoundary></div>}
+                {visited.has('dashboard') && <div className="view" data-view="dashboard" hidden={view !== 'dashboard'}><ViewBoundary name="Dashboard"><Dashboard dataVersion={dataVersion} current={current} plan={boot.plan} /></ViewBoundary></div>}
                 {visited.has('learnings') && <div className="view" data-view="learnings" hidden={view !== 'learnings'}><ViewBoundary name="Learnings"><Learnings dataVersion={dataVersion} /></ViewBoundary></div>}
                 {visited.has('contests') && <div className="view" data-view="contests" hidden={view !== 'contests'}><ViewBoundary name="Contests"><Contests data={contests} onSynced={setContests} /></ViewBoundary></div>}
               </div>

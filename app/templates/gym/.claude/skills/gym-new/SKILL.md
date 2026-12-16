@@ -69,4 +69,6 @@ Run `gym build-problem <id>`. It generates every expected output by running your
 
 ## 5. Tell him
 
+First put it in the plan (`gym plan`, then `gym plan set` with the problem in its stage, or in a new stage where it belongs): a problem outside the plan is one the app never sends him to.
+
 Two lines: what the problem is, and why you chose it. No hint about the trap or the method. The app shows him an "Open now" button.

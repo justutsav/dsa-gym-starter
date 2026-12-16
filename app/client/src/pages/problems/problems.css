@@ -42,6 +42,8 @@
 .th-sort { display: inline-flex; align-items: center; gap: 4px; height: 100%; color: inherit; font: inherit; }
 .th-sort:hover, .th-sort.sorted { color: var(--text); }
 .th-sort .flip { transform: scaleY(-1); }
+/* the plan's order, behind the title: "Now", then 2, 3, 4 */
+.row-now { margin-left: 8px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .row-open { color: inherit; font: inherit; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
 @container view (max-width: 880px) {

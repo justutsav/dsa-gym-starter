@@ -26,7 +26,7 @@
 .timer { display: flex; align-items: center; gap: 6px; height: var(--control-h); padding: 0 10px; margin-left: auto; border-radius: var(--r-control); background: var(--surface); border: 1px solid var(--line); color: var(--text); font-weight: 500; white-space: nowrap; flex: none; }
 .topbar:has(.vh-slot:not([hidden]) .topbar-actions) .timer { margin-left: 0; }
 .timer .lucide { color: var(--text-3); }
-a.timer:hover { background: var(--raised); }
+:is(a, button).timer:hover { background: var(--raised); }
 .timer-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
 .timer.is-empty { border-style: dashed; background: transparent; }
 .stamp { display: inline-flex; align-items: center; gap: 5px; color: var(--text-3); font-size: var(--fs-label); white-space: nowrap; }
@@ -72,7 +72,9 @@ a.timer:hover { background: var(--raised); }
 /* the dock's tabs: the coach, then Claude tabs (Claude Code on the app), as in a browser */
 .dock-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .dock-tabs :focus-visible { outline-offset: -2px; } /* the strip clips what lies outside it */
-.dock-ctab { position: relative; display: inline-flex; align-items: center; flex: none; height: 30px; border-radius: var(--r-control); color: var(--text-2); }
+.dock-ctab { position: relative; display: inline-flex; align-items: center; flex: none; height: 30px; border-radius: var(--r-control); color: var(--text-2); user-select: none; }
+.dock-ctab.is-moving { z-index: 1; background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); cursor: grabbing; }
+.dock-tabs:has(.is-moving) .dock-ctab:not(.is-moving) { transition: transform var(--t-fast) var(--ease); }
 .dock-ctab > [data-action="tab-coach"]::after { content: ''; position: absolute; inset: 0; } /* the whole chip, state pill too, opens the coach */
 /* Coach, Advice and Visuals are in sight at every width. Where their words, the state's word and two "New" chips do not
    fit, a state keeps only its mark (the word is its name) and "New" is a chalk dot on the icon's corner; where three
@@ -194,8 +196,6 @@ details.advice-card:not([open]) > .advice-head { margin-bottom: 0; }
 /* his side: his words as he typed them, pasted code as code */
 .chat-you { align-self: flex-end; max-width: 88%; display: grid; gap: var(--s-1h); justify-items: end; min-width: 0; }
 .chat-you-text { max-width: 100%; padding: var(--s-2) var(--s-2h); background: var(--raised); border-radius: var(--r-panel); color: var(--text); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat-you.is-code { align-self: stretch; max-width: none; justify-items: stretch; }
-.chat-you.is-code .chat-you-text { max-height: 240px; overflow: auto; padding: var(--s-2h) var(--s-3); background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--r-control); font-family: var(--mono); font-size: var(--fs-code); white-space: pre; overflow-wrap: normal; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .chat-you.is-waiting .chat-you-text { color: var(--text-2); }
 .chat-wait { color: var(--text-3); font-size: var(--fs-meta); }
 .chat-wait.is-stuck { display: grid; gap: var(--s-1h); justify-items: end; color: var(--wa); font-size: var(--fs-label); text-align: right; }
@@ -208,6 +208,8 @@ details.advice-card:not([open]) > .advice-head { margin-bottom: 0; }
 .chat-coach > * { min-width: 0; }
 .chat-md { color: var(--text); }
 .chat-md > :last-child { margin-bottom: 0; }
+.chat-md .md-line { display: block; padding-left: calc((var(--in) + 2) * 1ch); text-indent: calc((var(--in) + 2) * -1ch); }
+.chat-md .codeblock pre { padding-right: 12px; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-mask-image: none; mask-image: none; } /* the chat wraps, its code too: nothing in it scrolls sideways */
 .chat-steps > summary { display: inline-flex; align-items: center; gap: var(--s-1); list-style: none; cursor: pointer; color: var(--text-3); font-size: var(--fs-label); border-radius: var(--r-cell); }
 .chat-steps > summary::-webkit-details-marker { display: none; }
 .chat-steps > summary:hover { color: var(--text-2); }
@@ -241,11 +243,16 @@ details.advice-card:not([open]) > .advice-head { margin-bottom: 0; }
 /* the box he writes in: a field of the kit, tall enough for a pasted function */
 .chat-box { flex: none; display: grid; gap: var(--s-1h); width: min(100%, 760px); margin: 0 auto; padding: var(--s-2h) var(--s-2) var(--s-1h) var(--s-3); background: var(--ground); border: 1px solid var(--line-strong); border-radius: var(--r-panel); }
 .chat-box:has(.chat-input:focus-visible) { border-color: var(--accent); }
-.chat-input { display: block; width: 100%; max-height: 168px; padding: 0; resize: none; overflow-y: auto; background: none; border: 0; outline: 0; color: var(--text); line-height: 1.5; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.chat-input { display: block; width: 100%; field-sizing: content; max-height: 168px; padding: 0; resize: none; overflow-y: auto; background: none; border: 0; outline: 0; color: var(--text); line-height: 1.5; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .chat-input::placeholder { color: var(--text-3); }
 .chat-box-row { display: flex; align-items: center; gap: var(--s-2); margin-left: calc(-1 * var(--s-1h)); }
 .chat-keys { display: inline-flex; align-items: center; gap: var(--s-3); min-width: 0; margin-right: auto; overflow: hidden; color: var(--text-3); font-size: var(--fs-meta); white-space: nowrap; }
 .chat-keys > span { display: inline-flex; align-items: center; gap: var(--s-1); }
+/* an image he sent: a click shows it whole */
+.chat-shot-open { display: block; max-width: 100%; border-radius: var(--r-control); cursor: zoom-in; }
+.chat-shot-open:hover .chat-shot { border-color: var(--text-3); }
+dialog.dialog:has(.chat-shot-full) { width: fit-content; max-width: 94vw; }
+.chat-shot-full { display: block; max-width: calc(94vw - 34px); max-height: 82vh; object-fit: contain; border-radius: var(--r-control); }
 .chat-shot-pick { position: relative; display: inline-block; }
 .chat-shot-pick > .icon-btn { position: absolute; top: -6px; right: -6px; border-radius: 50%; background: var(--float); border: 1px solid var(--line-strong); color: var(--text); }
 .chat-shot-loading { display: grid; place-items: center; color: var(--text-3); }
@@ -318,3 +325,5 @@ details.advice-card:not([open]) > .advice-head { margin-bottom: 0; }
 /* a dock at its narrowest has no room for the time beside the chip, the title and two buttons: the title wins */
 .advice-card { container-type: inline-size; }
 @container (max-width: 359px) { .advice-time { display: none; } .advice-tools { margin-left: auto; } }
+.timer[data-next] { border-color: var(--line-strong); cursor: pointer; }
+.timer[data-next] .timer-name { max-width: 220px; color: var(--text); }

@@ -40,7 +40,7 @@ public class AlarmActivity extends Activity {
         ((TextView) findViewById(R.id.alarm_platform)).setText(Contests.platformName(x.optString("platform")));
         ((TextView) findViewById(R.id.alarm_name)).setText(x.optString("name"));
         ((TextView) findViewById(R.id.alarm_when)).setText(
-            "Starts " + Contests.hhmm(start) + " · in " + Contests.span(start - System.currentTimeMillis()));
+            "Starts " + Contests.hhmm(this, start) + " · in " + Contests.span(start - System.currentTimeMillis()));
         ((TextView) findViewById(R.id.alarm_snooze)).setText("Snooze " + Contests.snoozeFor(this) / Contests.MIN + " min");
         findViewById(R.id.alarm_snooze).setOnClickListener((v) -> {
             Contests.snooze(this, x);

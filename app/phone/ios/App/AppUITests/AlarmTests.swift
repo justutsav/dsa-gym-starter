@@ -25,7 +25,7 @@ final class AlarmTests: XCTestCase {
     private func open() {
         if board.buttons["Stop"].exists { board.buttons["Stop"].tap() } // a ring a failed test left covers the page's buttons
         app.launch()
-        XCTAssert(app.buttons["Settings"].waitForExistence(timeout: 60), "the page did not come up")
+        XCTAssert(app.buttons["Options"].waitForExistence(timeout: 60), "the page did not come up")
         sleep(3) // the splash
         shot("1 first screen")
         if app.buttons["Allow"].exists {
@@ -41,16 +41,27 @@ final class AlarmTests: XCTestCase {
         XCTAssertFalse(app.buttons["Allow"].exists, "still asks for permission")
     }
 
-    private func choose(_ name: String) {
-        tap(app.buttons["Settings"], "Settings")
-        let e = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
-        tap(e, name)
+    /// The Alarm switch in Options. The app keeps it, so an earlier test, or this one's first try, may have left it either way.
+    private func alarm(on: Bool) {
+        tap(app.buttons["Options"], "Options")
+        let toggle = app.switches["Alarm"].firstMatch
+        XCTAssert(toggle.waitForExistence(timeout: 15), "not on screen: the Alarm switch\n\(app.debugDescription)")
+        if ("\(toggle.value ?? "")" == "1") != on { toggle.tap() }
+        sleep(1) // kept before the app ends
+        shot("options")
+    }
+
+    /// starts the app again with a made-up contest 10 s away (Contests.test)
+    private func ringTest() {
+        app.terminate()
+        app.launchArguments.append("-ring-test")
+        app.launch()
+        sleep(2) // the request must be in before the app leaves the screen
     }
 
     func test1AlarmRingsOverTheHomeScreenAndStops() {
         open()
-        choose("Alarm")
-        tap(app.buttons["Ring a test alarm"], "Ring a test alarm")
+        ringTest()
         XCUIDevice.shared.press(.home)
         let snooze = board.buttons["Snooze 5 min"]
         XCTAssert(snooze.waitForExistence(timeout: 40), "no alarm came up\n\(board.debugDescription)")
@@ -64,8 +75,8 @@ final class AlarmTests: XCTestCase {
     func test3SnoozeEndsTheRingAndRingsAgain() {
         app.launchArguments = ["-snooze-itself"]
         open()
-        choose("Alarm")
-        tap(app.buttons["Ring a test alarm"], "Ring a test alarm")
+        alarm(on: true)
+        ringTest()
         let snooze = board.buttons["Snooze 5 min"]
         XCTAssert(snooze.waitForExistence(timeout: 40), "no alarm came up\n\(board.debugDescription)")
         XCTAssert(snooze.waitForNonExistence(timeout: 30), "Snooze did not end the ring\n\(board.debugDescription)")
@@ -77,10 +88,10 @@ final class AlarmTests: XCTestCase {
         XCTAssert(snooze.waitForNonExistence(timeout: 20), "Stop did not end the ring")
     }
 
-    func test2NotificationStyle() {
+    func test2NotificationWithTheAlarmOff() {
         open()
-        choose("Notification")
-        tap(app.buttons["Send a test"], "Send a test")
+        alarm(on: false)
+        ringTest()
         XCUIDevice.shared.press(.home)
         let banner = board.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'NotificationShortLookView' AND label CONTAINS 'Test alarm'")).firstMatch
         XCTAssert(banner.waitForExistence(timeout: 40), "no notification came up\n\(board.debugDescription)")

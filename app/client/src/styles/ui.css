@@ -389,7 +389,6 @@ dialog.dialog:not([open]) { display: none; }
 /* preview: the LeetCode mark */
 .lc-mark { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: var(--r-chip); background: var(--lc-bg); color: var(--lc); font-size: var(--fs-label); white-space: nowrap; flex: none; vertical-align: middle; }
 .lc-mark b { font-weight: 700; letter-spacing: 0.03em; }
-.lc-mark .num { color: var(--text-2); }
 .lc-diff { margin-left: 3px; font-weight: 500; }
 .lc-easy { color: var(--lc-easy); } .lc-medium { color: var(--lc-medium); } .lc-hard { color: var(--lc-hard); }
 .t-problem .lc-mark { margin-right: 8px; }

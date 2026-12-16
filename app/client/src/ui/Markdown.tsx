@@ -2,7 +2,8 @@
 //   <Markdown text={note.body} />
 // - Fenced code is highlighted with Monaco's colorize (loaded on first use); a fence without a language is read as C++.
 // - An inline-code problem id (`p0001-find-in-sorted`) becomes a chip with that problem's status, title and level that
-//   opens it in Practice. The problem list and the open callback come from <ProblemRefs.Provider> (the shell sets it).
+//   opens it in Practice; so does the short form (`p0001`) a coach may write. The problem
+//   list and the open callback come from <ProblemRefs.Provider> (the shell sets it).
 // - Links go through the shell's desktop handler (http opens in his default browser).
 // - A ```visual fence is a drawing from the coach (shared/visual.ts): it is drawn in place of its source. The drawing
 //   code (./visual, with OpenUI's renderer) loads the first time a page shows one.
@@ -28,10 +29,24 @@ function chip(p: ProblemRef) {
     + `<i class="glyph glyph-${esc(p.status)}" aria-hidden="true"></i><span>${esc(p.title)}</span><span class="lvl" aria-hidden="true">${bars}</span></button>`;
 }
 
+const inRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** `p0007` alone means nothing to a reader: it becomes the problem's chip, and takes in the name written beside it
+ *  ("`p0007` Power Tower Mod", "**Letter Shift** (`p0012`)": the title, or the words of the id), so it is not said twice. */
+function chipShortIds(html: string, problems: ProblemRef[]): string {
+  for (const p of problems) {
+    const code = `<code>${p.id.slice(0, 5)}</code>`;
+    if (!html.includes(code)) continue;
+    const words = `(?:${[esc(p.title), p.id.slice(6).replace(/-/g, ' ')].map(inRegex).join('|')})`;
+    const name = `(?:<strong>${words}</strong>|${words}(?!\\w))`;
+    html = html.replace(new RegExp(`${name} \\(${code}\\)|${code}(?: ${name})?`, 'gi'), () => chip(p));
+  }
+  return html;
+}
+
 /** The sanitised HTML with code blocks wrapped and known problem ids turned into chips. Exported for the check script. */
 export function renderMarkdown(text: string, problems: ProblemRef[]): string {
   const byId = new Map(problems.map((p) => [p.id, p]));
-  return DOMPurify.sanitize(marked.parse(text, { async: false }) as string)
+  return chipShortIds(DOMPurify.sanitize(marked.parse(text, { async: false }) as string), problems)
     .replace(new RegExp(`(<pre>)?<code>(${ID})</code>`, 'g'), (m, pre, id) => (!pre && byId.has(id) ? chip(byId.get(id)!) : m))
     .replace(/<pre><code(?: class="language-([\w+#-]+)")?>/g, (_m, lang) =>
       `<div class="codeblock"><div class="codeblock-bar">${esc(lang ?? 'cpp')}</div><pre><code data-lang="${esc(lang ?? 'cpp')}">`)
@@ -130,8 +145,14 @@ export function Markdown({ text, className, onTask, inlineColors }: {
     loadMonaco().then((monaco) => Promise.all(blocks.map(async (code) => {
       const src = code.textContent ?? '';
       const lang = (code.dataset.lang ?? 'cpp').toLowerCase();
-      let out = await monaco.editor.colorize(src.replace(/\n$/, ''), LANG[lang] ?? lang, { tabSize: 4 });
-      if (!code.dataset.lang) out = out.replace(/<br\/>$/, '').replace(/\u00a0|&nbsp;|&#160;/g, ' '); // inline: one line that still wraps
+      // it writes spaces as no-break ones: a line that has to wrap would break inside a word
+      let out = (await monaco.editor.colorize(src.replace(/\n$/, ''), LANG[lang] ?? lang, { tabSize: 4 })).replace(/\u00a0|&nbsp;|&#160;/g, ' ');
+      if (!code.dataset.lang) out = out.replace(/<br\/>$/, ''); // inline: one line
+      else { // each line knows how far in it starts: where code wraps (the chat), it goes on under its own start
+        const lines = src.split('\n');
+        let k = 0;
+        out = out.replace(/(.*?)<br\/>/g, (all) => `<span class="md-line" style="--in:${/^\s*/.exec((lines[k++] ?? '').replace(/\t/g, '    '))![0].length}">${all}</span>`);
+      }
       if (!gone && code.isConnected && code.textContent === src) { code.innerHTML = out; code.dataset.highlighted = ''; }
     }))).catch(() => { /* highlighting is a nicety: the code stays readable as plain text */ });
     return () => { gone = true; };

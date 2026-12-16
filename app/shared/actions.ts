@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseNotes } from './notes';
 import { JudgeResult, TestResult, compile, enqueue, judge, judgeTests, runOneTest } from './judge';
-import { LcError, LcVerdict, lcCompileText, lcMatch, lcProgram, lcRun, lcSubmit, lcWrap, notBuilt, unsupported } from './leetcode';
+import { LcError, LcVerdict, SignIn, lcCompileText, lcMatch, lcProgram, lcRun, lcSubmit, lcWrap, notBuilt, unsupported } from './leetcode';
 import {
   GYM_DIR, Lang, P, Submission, State, codeLang, isoLocal, listTests, loadEvents, loadMeta, loadState, loadSubmissions,
   logEvent, appendJsonl, saveState, writeFileAtomic, writeJson, readJson,
@@ -38,6 +38,7 @@ export function openProblem(id: string): State {
     currentProblem: id,
     codePath: path.relative(GYM_DIR, P.workspace(id, codeLang(id))),
     openedAt,
+    shownAt: (same && prev.shownAt) || isoLocal(),
     lastRun: same ? prev.lastRun : null,
     lastSubmission: same ? prev.lastSubmission : null,
   };
@@ -47,7 +48,7 @@ export function openProblem(id: string): State {
 
 export interface RunOutput extends JudgeResult {
   // a LeetCode problem: `expected` is LeetCode's own answer for the custom input, or `lcError` why it is missing
-  custom?: TestResult & { input: string; expected?: string; lcError?: string };
+  custom?: TestResult & { input: string; expected?: string; lcError?: string; lcSignIn?: SignIn };
   inputs: Record<string, { input: string; expected: string }>; // samples only
   notice?: string; // a LeetCode problem Run on this laptop cannot judge yet (trees, graphs, linked lists)
 }
@@ -80,6 +81,7 @@ export function runSamples(id: string, code: string, customInput?: string, lang:
           } else res.custom.lcError = `LeetCode gave no expected answer (${l.status}${l.error ? `: ${l.error.split('\n')[0]}` : ''}).`;
         } catch (e: any) {
           res.custom.lcError = `No expected answer to compare with.\n${e.message}`;
+          res.custom.lcSignIn = e.signIn;
         }
       }
     }

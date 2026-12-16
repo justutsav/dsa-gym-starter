@@ -202,7 +202,7 @@ test('gym CLI: validation, exit codes, logging', () => {
   assert.match(gym('tags').stdout, /slow-io/);
   const run = spawnSync(path.join(GYM_DIR, 'bin', 'gym'), ['run', P1, '--input', '-'], { input: '3 1\n1 2 3\n2\n', encoding: 'utf8', env: { ...process.env, GYM_APP_DIR: APP_DIR } });
   assert.equal(run.stdout.trim(), '-1'); // his (wrong) workspace code really runs
-  assert.match(gym('stats').stdout, /p0001-find-in-sorted \[binary-search L1\] attempted/);
+  assert.match(gym('stats').stdout, /p0001-find-in-sorted \[binary-search L1\] attempted.*, title "Find in Sorted"/);
   JSON.parse(gym('stats', '--json').stdout);
 });
 

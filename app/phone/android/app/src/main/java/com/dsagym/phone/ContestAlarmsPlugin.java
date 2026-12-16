@@ -1,15 +1,19 @@
 package com.dsagym.phone;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.text.format.DateFormat;
 import android.util.Log;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -18,8 +22,14 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -53,21 +63,21 @@ public class ContestAlarmsPlugin extends Plugin {
         }).start();
     }
 
-    /** on, ratedOnly (booleans), off (platforms), muted (contest keys), lead, snooze, ringFor, morning, heads (one of
-     *  Contests' allowed numbers), style ("alarm" or "notify"): any of them. A value that is not allowed is ignored. */
+    /** on, notif, morningOn, ratedOnly (booleans), off (platforms), muted (contest keys), lead, snooze, ringFor, morning,
+     *  heads (one of Contests' allowed numbers): any of them. A value that is not allowed is ignored. */
     @PluginMethod
     public void set(PluginCall call) {
         JSObject d = call.getData();
         SharedPreferences.Editor e = Contests.prefs(getContext()).edit();
         if (d.opt("on") instanceof Boolean) e.putBoolean("on", d.optBoolean("on"));
         if (d.opt("ratedOnly") instanceof Boolean) e.putBoolean("ratedOnly", d.optBoolean("ratedOnly"));
+        if (d.opt("notif") instanceof Boolean) e.putBoolean("notif", d.optBoolean("notif"));
+        if (d.opt("morningOn") instanceof Boolean) e.putBoolean("morningOn", d.optBoolean("morningOn"));
         pick(d, e, "lead", Contests.LEADS);
         pick(d, e, "snooze", Contests.SNOOZES);
         pick(d, e, "ringFor", Contests.RINGS);
         pick(d, e, "morning", Contests.MORNINGS);
         pick(d, e, "heads", Contests.HEADS);
-        Object style = d.opt("style");
-        if ("alarm".equals(style) || "notify".equals(style)) e.putString("style", (String) style);
         JSONArray off = d.optJSONArray("off");
         if (off != null) e.putString("off", off.toString());
         JSONArray muted = d.optJSONArray("muted");
@@ -95,12 +105,6 @@ public class ContestAlarmsPlugin extends Plugin {
         for (int a : allowed) if (a == ((Number) v).intValue()) e.putInt(name, a);
     }
 
-    @PluginMethod
-    public void test(PluginCall call) {
-        Contests.test(getContext());
-        call.resolve(state());
-    }
-
     /** Android's own prompt while it still asks; once refused for good (or the channel was turned down), its settings page */
     @PluginMethod
     public void allowNotify(PluginCall call) {
@@ -110,8 +114,9 @@ public class ContestAlarmsPlugin extends Plugin {
             return;
         }
         NotificationManager nm = getContext().getSystemService(NotificationManager.class);
+        String channel = turnedDown(getContext());
         Intent i = nm.areNotificationsEnabled()
-            ? new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, AlarmReceiver.CHANNEL)
+            ? new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, channel != null ? channel : AlarmReceiver.CHANNEL)
             : new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
         getActivity().startActivity(i.putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName()));
         call.resolve(state());
@@ -120,6 +125,79 @@ public class ContestAlarmsPlugin extends Plugin {
     @PermissionCallback
     private void notifyAnswered(PluginCall call) {
         call.resolve(state());
+    }
+
+    /** Downloads the release's .apk (github.com only) into the cache, then opens Android's installer on it. */
+    @PluginMethod
+    public void install(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!url.startsWith("https://github.com/")) {
+            call.reject("not a release file");
+            return;
+        }
+        // off the main thread: the download; the installer is opened on the UI thread
+        new Thread(() -> {
+            File apk = new File(getContext().getCacheDir(), "update.apk");
+            try {
+                download(url, apk);
+                PackageInfo info = getContext().getPackageManager().getPackageArchiveInfo(apk.getPath(), 0);
+                if (info == null || !getContext().getPackageName().equals(info.packageName)) throw new IOException("not this app");
+                Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
+                Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                Activity a = getActivity();
+                a.runOnUiThread(() -> a.startActivity(i));
+                call.resolve();
+            } catch (Exception e) {
+                apk.delete(); // a half-written file must never reach the installer
+                call.reject(Contests.why(e));
+            }
+        }).start();
+    }
+
+    /** Writes the whole file, sending "install" {part} at each new whole percent. Any failure throws. */
+    private void download(String url, File apk) throws IOException {
+        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            h.setConnectTimeout(15000);
+            h.setReadTimeout(30000);
+            int code = h.getResponseCode();
+            if (code != 200) throw new IOException("HTTP " + code);
+            long total = h.getContentLengthLong(), got = 0;
+            long last = -1;
+            try (InputStream in = h.getInputStream(); OutputStream out = new FileOutputStream(apk)) {
+                byte[] buf = new byte[16384];
+                for (int n; (n = in.read(buf)) > 0; ) {
+                    out.write(buf, 0, n);
+                    got += n;
+                    if (total > 0 && got * 100 / total != last) {
+                        last = got * 100 / total;
+                        JSObject d = new JSObject();
+                        d.put("part", last / 100.0);
+                        notifyListeners("install", d);
+                    }
+                }
+            }
+        } finally {
+            h.disconnect();
+        }
+    }
+
+    /** the channel he turned down that a reminder needs (the alarm's first), or null: everything that is on can come */
+    private static String turnedDown(Context c) {
+        SharedPreferences sp = Contests.prefs(c);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (sp.getBoolean("on", true) && below(nm, AlarmReceiver.CHANNEL, NotificationManager.IMPORTANCE_DEFAULT)) return AlarmReceiver.CHANNEL;
+        // made silent, a note still comes: only a blocked channel counts
+        if ((sp.getBoolean("notif", true) || sp.getBoolean("morningOn", true)) && below(nm, AlarmReceiver.NOTES, NotificationManager.IMPORTANCE_MIN))
+            return AlarmReceiver.NOTES;
+        return null;
+    }
+
+    /** (a channel not made yet is not turned down) */
+    private static boolean below(NotificationManager nm, String id, int importance) {
+        NotificationChannel ch = nm.getNotificationChannel(id);
+        return ch != null && ch.getImportance() < importance;
     }
 
     @PluginMethod
@@ -148,21 +226,14 @@ public class ContestAlarmsPlugin extends Plugin {
         o.put("lead", lead / Contests.MIN);
         o.put("snooze", Contests.snoozeFor(c) / Contests.MIN);
         o.put("ringFor", Contests.ringFor(c) / Contests.MIN);
-        o.put("style", Contests.style(c));
+        o.put("notif", sp.getBoolean("notif", true));
+        o.put("morningOn", sp.getBoolean("morningOn", true));
         o.put("morning", Contests.choice(c, "morning", Contests.MORNINGS, Contests.MORNING_DEFAULT));
         o.put("heads", Contests.choice(c, "heads", Contests.HEADS, Contests.HEADS_DEFAULT));
-        List<JSONObject> w = Contests.wanted(c);
-        if (w.isEmpty()) o.put("next", JSONObject.NULL);
-        else {
-            JSObject n = new JSObject();
-            n.put("name", w.get(0).optString("name"));
-            n.put("at", w.get(0).optLong("start") - lead);
-            o.put("next", n);
-        }
+        o.put("h12", !DateFormat.is24HourFormat(c));
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        NotificationChannel ch = nm.getNotificationChannel(AlarmReceiver.CHANNEL);
         JSObject perms = new JSObject();
-        perms.put("notify", nm.areNotificationsEnabled() && (ch == null || ch.getImportance() >= NotificationManager.IMPORTANCE_DEFAULT));
+        perms.put("notify", nm.areNotificationsEnabled() && turnedDown(c) == null);
         perms.put("fullScreen", Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent());
         o.put("perms", perms);
         return o;

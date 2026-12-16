@@ -2,6 +2,7 @@
 // behind `gym stats`); this file only draws it, and counts statuses for the tiles.
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, onMessage } from '../../api';
+import type { PlanView } from '../../../../shared/plan';
 import { ViewHeader } from '../../shell/ViewHeader';
 import { BlockError, Button, Chip, EmptyState, IconButton, Level, openDialog, ProblemRefs, Skeleton, toast, topicName, Verdict } from '../../ui';
 import { Check, Grid3x3, Info, Play } from '../../ui/icons';
@@ -36,7 +37,7 @@ function HowBody({ close }: { close(): void }) {
   );
 }
 
-export function Dashboard({ dataVersion, current }: { dataVersion: number; current: string | null }) {
+export function Dashboard({ dataVersion, current, plan }: { dataVersion: number; current: string | null; plan: PlanView | null }) {
   const { open } = useContext(ProblemRefs);
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState('');
@@ -108,6 +109,7 @@ export function Dashboard({ dataVersion, current }: { dataVersion: number; curre
     );
   }
   const { empty, first, selected, monday } = view;
+  const now = stats.problems.find((p) => p.id === plan?.now);
   const total = stats.problems.length;
   const { currentStreak, longestStreak, lastAccepted } = stats.calendar;
   const week = WD.map((d, i) => { const day = addDays(monday, i); return { d, day, n: view.days[day] ?? 0, ac: view.accepted[day] ?? 0 }; });
@@ -118,7 +120,9 @@ export function Dashboard({ dataVersion, current }: { dataVersion: number; curre
     <div className="view-dashboard" data-empty={empty}>
       <ViewHeader view="dashboard" title="Dashboard"
         meta={<><span className="stamp num" data-tip={`Same numbers as gym stats, read ${dayTime(stats.generatedAt)}`}>updated {dayTime(stats.generatedAt).slice(-5)}</span><IconButton icon={Info} label="How mastery and scores are computed" onClick={how} /></>}>
-        {!empty && view.weakest && <Button variant="primary" icon={Play} disabled={off} tip={off ? 'The coach is unavailable' : `${topicName(view.weakest)} is your weakest practised topic`} onClick={() => void askTopic(view.weakest!)}>Practise {lowerFirst(topicName(view.weakest))}</Button>}
+        {/* the coach's plan says what is next; without one, the weakest topic */}
+        {now ? <Button variant="primary" icon={Play} tip={`Next in your plan: ${now.title}`} onClick={() => open(now.id)} data-action="plan-now"><span className="dash-now">Now: {now.title}</span></Button>
+          : !empty && view.weakest && <Button variant="primary" icon={Play} disabled={off} tip={off ? 'The coach is unavailable' : `${topicName(view.weakest)} is your weakest practised topic`} onClick={() => void askTopic(view.weakest!)}>Practise {lowerFirst(topicName(view.weakest))}</Button>}
       </ViewHeader>
 
       {error && <section className="panel"><BlockError title="Could not refresh gym stats" last={lastOk ? new Date(lastOk).toLocaleTimeString() : undefined} onRetry={() => void load()} /></section>}
@@ -184,7 +188,7 @@ export function Dashboard({ dataVersion, current }: { dataVersion: number; curre
 
       <div className="dash-row dash-row-a">
         <Activity stats={stats} today={today} monday={monday} />
-        <WorkNext stats={stats} off={off} onTopic={(t) => void askTopic(t)} onMistake={(t) => void askMistake(t)} />
+        <WorkNext stats={stats} plan={plan} off={off} onOpen={open} onTopic={(t) => void askTopic(t)} onMistake={(t) => void askMistake(t)} />
       </div>
       <div className="dash-row dash-row-b">
         <LevelMatrix stats={stats} />

@@ -47,6 +47,7 @@ He asks for exactly this after solving. Be honest: do not pad it with praise.
    - Concepts so far: set the status. `practised` once he has typed it in his own code; `solid` after two clean solves (score 80 or more) of problems that use it.
    - Next focus: it is his plan, not a log of this review. Change at most one item per review, and only when he has met it (a clean solve that uses it) or an active mistake showed up a second time this session. Never drop an item that comes from "How he wants to be taught" or from what he said he wants. At most 3 items, each at most 14 words, never a hidden-test case.
    - "Last updated": today's date.
+   - student.md, when this code shows something about him that is not there yet: a habit in how he writes, a thing you advised on that is gone ("Getting better") or is back ("Still comes back": say what you tried and that it did not hold, and try another way this time).
 4. Run `gym check-learnings` and fix anything it reports.
 
 ## 4. Name the pattern

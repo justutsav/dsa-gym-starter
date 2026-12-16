@@ -6,10 +6,10 @@ import type React from 'react';
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChatItem } from '../../../shared/transcript';
 import { api, onMessage } from '../api';
-import { BlockError, Button, Chip, clock, dayTime, EmptyState, IconButton, Markdown, toast } from '../ui';
+import { BlockError, Button, clock, dayTime, EmptyState, IconButton, Markdown, openDialog, toast } from '../ui';
 import {
-  ArrowDown, ArrowUp, BotMessageSquare, Check, ChevronRight, CircleAlert, GraduationCap, ImagePlus, Lightbulb, Loader, type LucideIcon, Plus, ScanSearch, Shapes, Sparkles, Square,
-  SquareTerminal, Target, X,
+  ArrowDown, ArrowUp, BotMessageSquare, Check, ChevronRight, CircleAlert, ImagePlus, Loader, Shapes, Sparkles,
+  Square, SquareTerminal, X,
 } from '../ui/icons';
 import type { Status } from './CoachDock';
 
@@ -21,9 +21,9 @@ interface Shot { name: string; url: string }
 interface Out { id: number; text: string; shots: Shot[]; at: number; after: string | null }
 
 const MAX_SHOTS = 4; // = CHAT_IMAGES in server/index.ts
-const KIND: Record<string, [LucideIcon, string]> = {
-  hint: [Lightbulb, 'Asked for a hint'], review: [ScanSearch, 'Asked for a review'], new: [Plus, 'Asked for a new problem'], teach: [GraduationCap, 'Asked to be taught'],
-  plan: [Target, 'Asked what to do next'], visual: [Shapes, 'Asked for a drawing'], setup: [Sparkles, 'First session'],
+/** What a button of the app sent for him, in the words he would have typed. */
+const KIND: Record<string, string> = {
+  hint: 'Give me a hint', review: 'Review my code', new: 'Give me a new problem', teach: 'Teach me', plan: 'What should I do next?', visual: 'Draw this', setup: 'Set me up',
 };
 const WITH_TEXT = ['new', 'teach', 'visual', 'command']; // the kinds whose argument is his own choice of words (a review's is a number of the app's)
 const SUGGEST = ['What should I work on today?', 'Give me a problem at my level', 'Show me binary search as a drawing'];
@@ -37,32 +37,33 @@ function dayLabel(ts: string, now: number): string {
   return `${d.getDate()} ${MON[d.getMonth()]}`;
 }
 const took = (ms: number) => (ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`);
-/** Pasted code reads as code: several lines, most of them ending the way C++ lines do. */
-const isCode = (text: string) => {
-  const lines = text.split('\n').filter((l) => l.trim());
-  return lines.length >= 3 && lines.filter((l) => /[;{}]\s*$|^\s*#include\b/.test(l)).length * 2 >= lines.length;
-};
+
+/** An image of a message: a click shows it whole. */
+function Picture({ src, alt }: { src: string; alt: string }) {
+  return (
+    <button type="button" className="chat-shot-open" aria-label={`${alt}: open it`}
+      onClick={() => void openDialog({ title: 'Image', render: () => <img className="chat-shot-full" src={src} alt={alt} /> })}>
+      <img className="chat-shot" src={src} alt="" loading="lazy" draggable={false} />
+    </button>
+  );
+}
+
+/** A message he sent. Every one looks the same: words, pasted code, what a button sent for him, an image. */
+function Sent({ text, pictures, children, ...rest }: { text: string; pictures: string[]; children?: React.ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div {...rest} className={children ? 'chat-you is-waiting' : 'chat-you'}>
+      {!!pictures.length && <div className="chat-shots">{pictures.map((src) => <Picture key={src} src={src} alt="An image you sent" />)}</div>}
+      {text && <div className="chat-you-text">{text}</div>}
+      {children}
+    </div>
+  );
+}
 
 function You({ item }: { item: ChatItem }) {
   if (item.kind === 'greet') return null; // the app's own "greet me": the greeting it gets says enough
-  if (item.kind) {
-    const [Icon, label] = KIND[item.kind] ?? [SquareTerminal, ''];
-    return (
-      <div className="chat-you" data-id={item.id} data-tip={item.at ? dayTime(item.at) : undefined}>
-        <Chip icon={Icon} className={label ? undefined : 'num'}>{[label, WITH_TEXT.includes(item.kind) ? item.text : ''].filter(Boolean).join(' · ')}</Chip>
-      </div>
-    );
-  }
-  return (
-    <div className={`chat-you${isCode(item.text) ? ' is-code' : ''}`} data-id={item.id} data-tip={item.at ? dayTime(item.at) : undefined}>
-      {!!item.images && (
-        <div className="chat-shots">
-          {Array.from({ length: item.images }, (_, i) => <img key={i} className="chat-shot" src={`/api/chat/image/${item.id}/${i}`} alt="An image you sent" loading="lazy" draggable={false} />)}
-        </div>
-      )}
-      {item.text && <div className="chat-you-text">{item.text}</div>}
-    </div>
-  );
+  const own = !item.kind || WITH_TEXT.includes(item.kind) ? item.text : '';
+  const text = [item.kind && KIND[item.kind], own].filter(Boolean).join(': ');
+  return <Sent data-id={item.id} data-tip={item.at ? dayTime(item.at) : undefined} text={text} pictures={Array.from({ length: item.images ?? 0 }, (_, i) => `/api/chat/image/${item.id}/${i}`)} />;
 }
 
 function Coach({ item, cards, live, fresh, beside, onCard }: { item: ChatItem; cards: Card[]; live: boolean; fresh: boolean; beside: boolean; onCard(id: 'advice' | 'visuals', key: string): void }) {
@@ -215,7 +216,6 @@ export function Chat({ ref, shown, status, beside, onTerminal, onCard, onSupport
     setText('');
     setShots([]);
     pinned.current = true;
-    if (area.current) area.current.style.height = '';
     api('POST', 'coach/say', { text: clean, images: pics.map((p) => p.name) }).catch((e: Error) => {
       setOutbox((o) => o.filter((x) => x.id !== out.id));
       setText((t) => t || clean); // his words go back into the box
@@ -245,7 +245,24 @@ export function Chat({ ref, shown, status, beside, onTerminal, onCard, onSupport
   // Claude Code records nothing for an answer stopped before its first word (measured on 2.1.347): the chat says it itself,
   // until the conversation moves on
   const [stopped, setStopped] = useState<string | null>(null);
-  const stop = () => { setStopped(items[items.length - 1]?.id ?? ''); void api('POST', 'coach/stop').catch(() => {}); };
+  const stoppedAt = useRef(0);
+  const stop = () => {
+    if (Date.now() - stoppedAt.current < 1500) return; // the first one is on its way: a second Esc at an idle Claude Code opens its list of old messages
+    stoppedAt.current = Date.now();
+    setStopped(items[items.length - 1]?.id ?? '');
+    void api('POST', 'coach/stop').catch(() => {});
+  };
+  useEffect(() => { // Esc stops it, as in Claude Code: from anywhere in the dock, or when nothing has the keyboard; in the code editor Esc is the editor's
+    if (!shown || !busy) return;
+    const onKey = (e: KeyboardEvent) => {
+      const a = document.activeElement;
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]') || (a && a !== document.body && !a.closest('.dock'))) return;
+      e.preventDefault();
+      stop();
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  });
 
   // ---- what to show
   const cardsOf = useMemo(() => {
@@ -301,9 +318,7 @@ export function Chat({ ref, shown, status, beside, onTerminal, onCard, onSupport
         {outbox.map((o) => {
           const stuck = !busy && !status.pending?.length && now - o.at > 8000;
           return (
-            <div key={`o${o.id}`} className={`chat-you is-waiting${isCode(o.text) ? ' is-code' : ''}`} data-out={o.id}>
-              {!!o.shots.length && <div className="chat-shots">{o.shots.map((s) => <img key={s.name} className="chat-shot" src={s.url} alt="An image you attached" draggable={false} />)}</div>}
-              {o.text && <div className="chat-you-text">{o.text}</div>}
+            <Sent key={`o${o.id}`} data-out={o.id} text={o.text} pictures={o.shots.map((x) => x.url)}>
               {stuck ? (
                 <span className="chat-wait is-stuck" role="alert">
                   Not delivered: the coach may be waiting for you in its terminal
@@ -311,7 +326,7 @@ export function Chat({ ref, shown, status, beside, onTerminal, onCard, onSupport
                   <IconButton size="sm" icon={X} label="Remove this message from the chat" onClick={() => setOutbox((x) => x.filter((y) => y.id !== o.id))} />
                 </span>
               ) : <span className="chat-wait">{starting ? 'Waits for the coach to start' : busy || status.pending?.length ? 'Waits for the coach to finish' : 'Sending'}</span>}
-            </div>
+            </Sent>
           );
         })}
         {stopped !== null && !busy && stopped === (last?.id ?? '') && last?.role !== 'note' && <div className="chat-note">You stopped the coach.</div>}
@@ -333,7 +348,7 @@ export function Chat({ ref, shown, status, beside, onTerminal, onCard, onSupport
             {running?.ask || quiet
               ? <Button size="sm" icon={SquareTerminal} onClick={onTerminal} data-tip={running?.ask ? 'Its question shows in the terminal' : 'If it waits for an answer, the terminal shows it'}>{running?.ask ? 'Answer in the terminal' : 'Look in the terminal'}</Button>
               : null}
-            <Button size="sm" variant="ghost" icon={Square} data-action="chat-stop" onClick={stop} data-tip="Stop this answer">Stop</Button>
+            <Button size="sm" variant="ghost" icon={Square} data-action="chat-stop" onClick={stop} data-tip="Stop this answer" data-kbd="Esc">Stop</Button>
           </div>
         )}
       </div>
@@ -354,7 +369,7 @@ export function Chat({ ref, shown, status, beside, onTerminal, onCard, onSupport
         )}
         <textarea ref={area} className="chat-input" rows={1} value={text} placeholder={off ? 'The coach is not running' : 'Message the coach'} aria-label="Message the coach" disabled={off}
           maxLength={12000 /* = CHAT_MAX in server/chat.ts */}
-          onChange={(e) => { setText(e.target.value); e.target.style.height = ''; e.target.style.height = `${e.target.scrollHeight}px`; }}
+          onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (canSend) say(text, shots); }
           }}

@@ -1,6 +1,6 @@
 // The phone's own side (Android: android/app/src/main/java/com/dsagym/phone/ContestAlarmsPlugin.java; iPhone:
-// ios/App/App/ContestAlarmsPlugin.swift): it reads the contest lists, keeps them, and sets one alarm per contest, `lead`
-// minutes before its start. In a browser, web.ts stands in.
+// ios/App/App/ContestAlarmsPlugin.swift): it reads the contest lists, keeps them, and books two reminders per contest, an
+// alarm and a notification, each with its own switch and time. In a browser, web.ts stands in.
 import { registerPlugin } from '@capacitor/core';
 
 export interface PhoneContest {
@@ -17,19 +17,20 @@ export interface AlarmState {
   at: number | null; // last read of the lists, ms
   errors: Record<string, string>; // platform: why its list was not read (its earlier contests are kept)
   list: PhoneContest[]; // not over yet, soonest first
-  on: boolean;
+  on: boolean; // the alarm
   off: string[]; // platforms switched off: not listed, no alarm
-  muted: string[]; // keyOf() of contests he turned the bell off for
+  muted: string[]; // keyOf() of contests he turned the bell off for: neither reminder
   ratedOnly: boolean; // only contests known to be rated: listed and ringing
-  lead: number; // minutes before the start: one of LEADS
+  lead: number; // the alarm's minutes before the start: one of LEADS
   snooze: number; // minutes: SNOOZES
   ringFor: number; // minutes it keeps ringing: RINGS
-  style: 'alarm' | 'notify'; // full-screen alarm, or one normal notification
-  morning: number; // hour of the morning list (MORNINGS), 0 = off
-  heads: number; // minutes before the start of a quiet heads-up (HEADS), 0 = off
-  next: { name: string; at: number } | null; // the next alarm that is set
-  perms: { notify: boolean; fullScreen: boolean }; // notify: what `style` needs to ring
-  /** an iPhone only. alarms: it has real ones (iOS 26); notes: notifications are allowed (the morning list, heads-ups) */
+  notif: boolean; // the notification before each contest
+  heads: number; // its minutes before the start: HEADS
+  morningOn: boolean; // the morning list, on days with a contest
+  morning: number; // its hour: MORNINGS
+  h12: boolean; // the phone's clock setting: 8:00 PM, not 20:00
+  perms: { notify: boolean; fullScreen: boolean }; // notify: what is switched on can come (an iPhone with the alarm on: alarms are allowed)
+  /** an iPhone only. alarms: it has real ones (iOS 26); notes: notifications are allowed */
   ios?: { alarms: boolean; notes: boolean };
 }
 
@@ -37,18 +38,20 @@ export interface AlarmState {
 export const LEADS = [5, 10, 15, 30, 60];
 export const SNOOZES = [5, 10, 15];
 export const RINGS = [1, 5, 10];
-export const MORNINGS = [0, 7, 8, 9];
-export const HEADS = [0, 30, 60, 120];
+export const MORNINGS = [7, 8, 9];
+export const HEADS = [15, 30, 60, 120];
 
-export type Prefs = Partial<Pick<AlarmState, 'on' | 'off' | 'muted' | 'ratedOnly' | 'lead' | 'snooze' | 'ringFor' | 'style' | 'morning' | 'heads'>>;
+export type Prefs = Partial<Pick<AlarmState, 'on' | 'off' | 'muted' | 'ratedOnly' | 'lead' | 'snooze' | 'ringFor' | 'notif' | 'heads' | 'morningOn' | 'morning'>>;
 
 export interface ContestAlarms {
   state(): Promise<AlarmState>;
   refresh(): Promise<AlarmState>;
   set(prefs: Prefs): Promise<AlarmState>;
-  test(): Promise<AlarmState>;
   allowNotify(): Promise<AlarmState>;
   allowFullScreen(): Promise<AlarmState>;
+  /** Android: downloads the release's .apk inside the app and opens Android's installer. Rejects with the reason. */
+  install(o: { url: string }): Promise<void>;
+  addListener(event: 'install', f: (p: { part: number }) => void): Promise<{ remove(): Promise<void> }>; // 0 to 1
 }
 
 export const keyOf = (c: PhoneContest) => `${c.platform}:${c.id}`;

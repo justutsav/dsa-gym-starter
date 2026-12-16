@@ -1,8 +1,9 @@
 // The activity calendar and "work on next".
 import { useState } from 'react';
 import { api } from '../../api';
+import type { PlanView } from '../../../../shared/plan';
 import { Chip, dayTime, HoverCard, IconButton, PlatformIcon, toast, ToggleChip, topicName, Verdict } from '../../ui';
-import { Bug, Check, CircleAlert, RefreshCw, Sprout, Target } from '../../ui/icons';
+import { Bug, Check, CircleAlert, RefreshCw, Route, Sprout, Target } from '../../ui/icons';
 import { isStringList, useStored } from '../../util';
 import { addDays, cBin, dm, Legend, localDay, mBin, monthLabels, plural, type Stats, WD } from './heat';
 
@@ -155,7 +156,29 @@ export function parseLacking(line: string): { none: boolean; items: { name: stri
 
 const NO_COACH = 'The coach is unavailable';
 
-export function WorkNext({ stats, off, onTopic, onMistake }: { stats: Stats; off: boolean; onTopic(topic: string): void; onMistake(tag: string): void }) {
+/** The coach's plan in two rows: the problem to do now, then the ones after it. It replaces the two guesses from the numbers. */
+function PlanRows({ plan, onOpen }: { plan: PlanView; onOpen(id: string): void }) {
+  const left = plan.stages.slice(plan.at).flatMap((s) => s.problems).filter((p) => !p.done);
+  const now = left.find((p) => p.id === plan.now), then = left.filter((p) => p !== now);
+  const chip = (p: { id: string; title: string }) => <button key={p.id} type="button" className="chip chip-problem" onClick={() => onOpen(p.id)}>{p.title}</button>;
+  return (
+    <>
+      <div className="next-row" data-group="now">
+        <span className="next-label"><Target aria-hidden="true" />Now<small>{plan.stages[plan.at].name}</small></span>
+        <div className="next-chips">{now ? chip(now) : <a className="chip chip-problem" href="#/problems">Ask the coach for the first one</a>}</div>
+      </div>
+      <div className="next-row" data-group="then">
+        <span className="next-label"><Route aria-hidden="true" />Then</span>
+        <div className="next-chips">
+          {then.length ? then.slice(0, 3).map(chip) : <Chip kind="empty">nothing yet</Chip>}
+          {then.length > 3 && <a className="chip chip-problem num" href="#/problems" data-tip="The whole plan is on Problems">+{then.length - 3} more</a>}
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function WorkNext({ stats, plan, off, onOpen, onTopic, onMistake }: { stats: Stats; plan: PlanView | null; off: boolean; onOpen(id: string): void; onTopic(topic: string): void; onMistake(tag: string): void }) {
   const [weak, never, miss] = stats.lacking.map(parseLacking);
   const topic = new Map(stats.topics.map((t) => [t.topic, t]));
   const tag = new Map(stats.mistakes.map((m) => [m.tag, m]));
@@ -164,6 +187,7 @@ export function WorkNext({ stats, off, onTopic, onMistake }: { stats: Stats; off
     <section className="next panel" aria-label="Work on next">
       <header className="panel-head"><h2 className="panel-title">Work on next</h2></header>
       <div className="next-rows">
+      {plan && plan.at < plan.stages.length ? <PlanRows plan={plan} onOpen={onOpen} /> : <>
       <div className="next-row" data-group="weak">
         <span className="next-label"><Target aria-hidden="true" />Weakest<small>by mastery</small></span>
         <div className="next-chips">
@@ -188,6 +212,7 @@ export function WorkNext({ stats, off, onTopic, onMistake }: { stats: Stats; off
           {never.more > 0 && <Chip className="num" data-tip="Pick any topic on the progress map">+{never.more} more</Chip>}
         </div>
       </div>
+      </>}
       <div className="next-row" data-group="mistakes">
         <span className="next-label"><Bug aria-hidden="true" />Mistakes<small>active, last 14 d</small></span>
         <div className="next-chips">

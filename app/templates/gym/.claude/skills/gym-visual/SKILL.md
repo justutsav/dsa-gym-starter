@@ -1,6 +1,6 @@
 ---
 name: gym-visual
-description: Draw something for the student in the Visuals tab, the problem's real objects moved by his code (Tower of Hanoi disks, jugs, a robot), a walk-through he steps through or plays, an array with moving pointers, bits, a grid or DP table, a tree, a graph, a linked list, a quick question, numbers as bars, a plan as a roadmap. Use when he asks to see, trace or visualise something, or for a roadmap, when a "why" needs more than a six-row table or is about positions that move, and for the trace in gym-teach.
+description: Draw something for the student in the Visuals tab, the problem's real objects moved by his code (Tower of Hanoi disks, jugs, a robot), a walk-through he steps through or plays, an array with moving pointers, bits, a grid or DP table, a tree, a graph, a linked list, a range on a number line, a recursion as a staircase, a quick question, a plan as a map, the opening of a new topic. Use when he asks to see, trace or visualise something, or for a roadmap, when a "why" needs more than a six-row table or is about positions that move, and for the trace in gym-teach.
 argument-hint: "<what to show>"
 ---
 
@@ -43,12 +43,30 @@ Let the trace program print the steps: it knows every position, you would miscou
 - `Steps` with `code` and `line` when the point is how the code runs. Without them when the point is the idea.
 - Play stops at a step that has a `Quiz`, so he answers first. One or two in a walk-through, not one in every step.
 - Make him think before he sees: put a `Quiz` in the step before the move ("a[5] is 8. Where does hi go?") so he predicts and Next shows the answer, or one `Quiz` under a still picture. Each wrong option is a mistake he could really make, and its `whyNot` line names that mistake without giving the answer.
-- `Compare` needs its `note`: where the numbers come from (computed, measured or modelled), as "Numbers" in CLAUDE.md says, with the day for a measured one ("measured: gym stats, 14 Dec"): the bars stay as you wrote them. A mastery or a score runs to 100: give `of` as 100, or the largest one fills the bar and looks finished.
+- `Compare` is for the size of real numbers only (10^10 steps against 10^5), never for his mastery, scores or progress. It needs its `note`: where the numbers come from (computed, measured or modelled), as "Numbers" in CLAUDE.md says, with the day for a measured one: the bars stay as you wrote them.
+- Do not draw everything the same way. If the last drawing was an array with pointers and this idea is a range, use the `NumberLine`; if it is people in a queue, the `Scene`. `gym visual-help`, WHICH PART, says what fits what.
 - At most two `Ask` buttons, each a question he is likely to have next.
+
+## A new topic opens with a Topic
+
+The `gym-teach` skill says when. One `Topic` alone in `visuals/start-<topic>.md`: eight small screens, one question each, and a button at the end that sends you on. It holds no paragraph anywhere: `gym check-visual` counts the letters of every line, so cut words until it prints OK.
+
+- Bold words first, then the rest ("Sudoku: fill a cell, erase it when stuck"): he skims the bold words.
+- `picture` is the idea at a glance on a tiny input (the tree of choices, the half that is thrown away). `inner` is what it uses inside (`Calls` for a recursion, a `Tree` for a heap). Give both whenever the topic has them.
+- `cool` is what he would tell a friend: a size that surprises, a famous crash, a game that runs on it. True, or not there.
 
 ## A plan is a Roadmap
 
-When he asks what comes next, or you agree on an order of topics, draw one `Roadmap`, never `Steps`: he sees the whole path at once. Each `Stage` names its gym problems by id (`"p0001-find-in-sorted"`); the app draws each with its live state, and the stage he is at moves on by itself as he solves. So write no state and no count in a title, and do not redraw the plan when he solves something, only when the plan changes. A stage whose problems do not exist yet names none and says so in its `note`. Give every stage a `note`: why now, or what is new in it.
+When he asks what comes next, or you agree on an order of topics, set it first (`gym plan set`, CLAUDE.md "The plan"), then draw one `Roadmap` with the same stages in `visuals/roadmap.md`. It is a map: every stage a stop on one path, walked up to where he is, and a click on a stop shows its note and its problems. Nothing beside it: no bars of mastery, no `Steps` of text, no lists of ids (2026-12-16, about a roadmap of bars and text boxes: "who will read this when their mind is messed up and when they want to simply study").
+
+- A stage's title is the topic, one to three words. Its `note` is one line: why now, or what is new in it.
+- `problems` takes the ids; the app shows their titles and their live state. Everywhere else in a drawing write titles, never an id: `gym check-visual` refuses one.
+- It moves on by itself as he solves. Do not redraw it for that, only when the plan changes.
+
+## Ranges and recursions
+
+- `NumberLine` for a range that shrinks (binary search, also on the answer), intervals that overlap, a gap, a jump. Keep min and max the same in every step and let the spans change: what is left `now`, what was thrown away `off`.
+- `Calls` is a staircase: each call one step further in. Show the way back too, a call with its value for one step (`"fact(n=2) -> 2"`), then the caller that uses it. The way back is the half of a recursion he cannot see in the code.
 
 ## Trees, graphs and linked lists
 

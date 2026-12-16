@@ -4,7 +4,7 @@
 .hero { display: flex; align-items: center; gap: 16px; padding: 14px 16px; }
 .hero-title { display: block; margin-bottom: 6px; font-size: var(--fs-object); font-weight: 600; letter-spacing: -0.01em; }
 .hero-meta { display: flex; gap: 6px; }
-.kpis { display: grid; grid-template-columns: 1.35fr 1fr 1.35fr 0.9fr; }
+.kpis { display: grid; grid-template-columns: auto 1fr auto auto; } /* as wide as their words: the week dots of "days in a row" never reach the next one */
 .kpi { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 16px; border-left: 1px solid var(--line); }
 .kpi:first-child { border-left: 0; }
 .kpi-fig { display: flex; align-items: baseline; gap: 6px; color: var(--text-2); white-space: nowrap; }
@@ -212,3 +212,4 @@ button.chip-act:disabled:hover { background: transparent; }
 .view-dashboard[data-empty="true"] .tile { height: 42px; }
 .view-dashboard[data-empty="true"] .tile.is-start { height: auto; min-height: 42px; }
 .view-dashboard[data-empty="true"] :is(.dash-row-a, .sheet) { order: 1; }
+.topbar .dash-now { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }

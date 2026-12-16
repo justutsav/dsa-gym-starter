@@ -28,21 +28,38 @@ struct Stored: Codable {
 /// public lists itself (no laptop, no server, no login). The readers follow app/shared/contests.ts: change all together.
 ///
 /// Unlike Android, iOS runs no code of ours at a chosen time. So everything is handed to the system ahead: the alarms
-/// (RealAlarm.swift, iOS 26), and as notifications the heads-ups, the "Notification" style and a morning list per day.
+/// (RealAlarm.swift, iOS 26), and as notifications the one before each contest and a morning list per day.
 enum Contests {
     static let log = Logger(subsystem: "com.dsagym.phone", category: "contests")
     static let min = 60_000.0
     static let platforms = ["codeforces", "leetcode", "codechef", "hackerrank"]
     /// the choices of the page's settings sheet (phone/src/alarms.ts); any other value is ignored
     static let allowed: [String: [Int]] = [
-        "lead": [5, 10, 15, 30, 60], "snooze": [5, 10, 15], "ringFor": [1, 5, 10], "morning": [0, 7, 8, 9], "heads": [0, 30, 60, 120],
+        "lead": [5, 10, 15, 30, 60], "snooze": [5, 10, 15], "ringFor": [1, 5, 10], "morning": [7, 8, 9], "heads": [15, 30, 60, 120],
     ]
-    private static let defaults = ["lead": 15, "snooze": 5, "ringFor": 10, "morning": 8, "heads": 0]
+    private static let defaults = ["lead": 15, "snooze": 5, "ringFor": 10, "morning": 8, "heads": 60]
     /// iOS keeps the soonest 64 notifications of an app and drops the rest: room is left for a test
     private static let maxNotes = 60
     private static let ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1"
 
-    static var store: UserDefaults { .standard }
+    static var store: UserDefaults { _ = moved; return .standard }
+    /// What v0.1.5's settings become, as in Android's Moved.java: one style for both became two reminders, each with its
+    /// own switch. A number that is not allowed any more (0 = off) is its default again (`choice`).
+    private static let moved: Void = {
+        let d = UserDefaults.standard
+        if d.object(forKey: "notif") != nil { return }
+        let on = d.object(forKey: "on") as? Bool ?? true
+        if d.string(forKey: "style") == "notify" {
+            let lead = d.object(forKey: "lead") as? Int ?? 15
+            d.set(allowed["heads"]!.first { $0 >= lead } ?? 60, forKey: "heads")
+            d.set(false, forKey: "on")
+            d.set(on, forKey: "notif")
+        } else {
+            d.set((d.object(forKey: "heads") as? Int).map { $0 > 0 } ?? on, forKey: "notif")
+        }
+        d.set((d.object(forKey: "morning") as? Int) != 0, forKey: "morningOn")
+        d.removeObject(forKey: "style")
+    }()
     static var now: Double { Date().timeIntervalSince1970 * 1000 }
 
     // ---- his choices ----
@@ -54,7 +71,8 @@ enum Contests {
     }
     static var on: Bool { store.object(forKey: "on") as? Bool ?? true }
     static var ratedOnly: Bool { store.bool(forKey: "ratedOnly") }
-    static var style: String { store.string(forKey: "style") == "notify" ? "notify" : "alarm" }
+    static var notif: Bool { store.bool(forKey: "notif") }
+    static var morningOn: Bool { store.bool(forKey: "morningOn") }
     static var off: [String] { store.stringArray(forKey: "off") ?? [] }
     static var muted: [String] { store.stringArray(forKey: "muted") ?? [] }
     static var lead: Double { Double(choice("lead")) * min }
@@ -69,10 +87,12 @@ enum Contests {
         ["codeforces": "Codeforces", "leetcode": "LeetCode", "codechef": "CodeChef", "hackerrank": "HackerRank"][id] ?? "DSA Gym"
     }
     static func date(_ ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
+    /// the iPhone's clock setting: 8:00 PM, not 20:00
+    static var h12: Bool { DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") ?? false }
     static func hhmm(_ ms: Double) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "HH:mm"
+        f.dateFormat = h12 ? "h:mm a" : "HH:mm"
         return f.string(from: date(ms))
     }
     static func startsLine(_ c: Contest) -> String { "\(platformName(c.platform)) · starts \(hhmm(c.start))" }
@@ -203,19 +223,13 @@ enum Contests {
         var asNotes = wanted() // those that ring as a notification
         if #available(iOS 26.0, *) {
             // an alarm iOS did not take (not allowed, too many) still comes, as a notification
-            asNotes = style == "alarm" ? await RealAlarm.book(asNotes, lead: lead) : asNotes
-            if style != "alarm" { _ = await RealAlarm.book([], lead: lead) }
+            asNotes = await RealAlarm.book(asNotes, lead: lead)
         }
         var notes: [(at: Double, id: String, content: UNMutableNotificationContent)] = asNotes.map { ($0.start - lead, "ring/\($0.key)", note($0)) }
         let t = now
         let heads = Double(choice("heads")) * min
-        if heads > 0 {
-            for c in followed() where c.start - heads > t {
-                let n = note(c)
-                n.sound = nil // quiet: on the lock screen and in the list only
-                n.interruptionLevel = .passive
-                notes.append((c.start - heads, "heads/\(c.key)", n))
-            }
+        if notif {
+            for c in followed() where c.start - heads > t { notes.append((c.start - heads, "heads/\(c.key)", note(c))) }
         }
         notes += mornings()
         notes.sort { $0.at < $1.at }
@@ -247,8 +261,8 @@ enum Contests {
 
     /// The morning list, one notification for each day that has a contest he follows, written now with what is known now
     private static func mornings() -> [(at: Double, id: String, content: UNMutableNotificationContent)] {
+        if !morningOn { return [] }
         let hour = choice("morning")
-        if hour == 0 { return [] }
         let cal = Calendar.current
         return Dictionary(grouping: followed()) { cal.startOfDay(for: date($0.start)) }.compactMap { day, list in
             guard let at = cal.date(bySettingHour: hour, minute: 0, second: 0, of: day), at > Date() else { return nil }
@@ -263,14 +277,17 @@ enum Contests {
         }
     }
 
-    /// A made-up contest that rings in 10 s, so he hears it and sees the screen.
+    #if DEBUG
+    /// The simulator test (AlarmTests.swift, launch argument -ring-test): a made-up contest in 10 s, as an alarm when alarms
+    /// are on, else as a notification.
     static func test() async {
         let at = now + 10_000
         let c = Contest(platform: "test", id: "test", name: "Test alarm", start: at + lead, minutes: 0, url: "", rated: nil)
-        if #available(iOS 26.0, *), style == "alarm", await RealAlarm.ring(c, at: at) { return }
+        if #available(iOS 26.0, *), on, await RealAlarm.ring(c, at: at) { return }
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 10, repeats: false)
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "test", content: note(c), trigger: trigger))
     }
+    #endif
 }
 
 /// Runs jobs one after the other, in the order asked

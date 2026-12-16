@@ -16,7 +16,8 @@ import {
 import { buildId } from '../shared/build';
 import { JudgeResult, compile } from '../shared/judge';
 import { DebugAction, debugEval, debugFrame, debugPause, debugStart, debugStep, debugStop } from '../shared/debug';
-import { lcCompileText, lcProgram, notBuilt, unsupported } from '../shared/leetcode';
+import { openInBrowser } from '../shared/browsers';
+import { lcCompileText, lcProgram, loginStatus, notBuilt, unsupported } from '../shared/leetcode';
 import { parseLearnings } from '../shared/learnings';
 import { loadContests, syncContests } from '../shared/contests';
 import { syncOutside } from '../shared/outside';
@@ -25,7 +26,9 @@ import { NoteConflict, checkDoc, parseNotes, deleteNotes, listNoteTopics, readNo
 import { ADVICE_LOCK_MS, adviceStamp, adviceView, hideAdvice, listAdvice, restoreAdvice, setAdvicePinned } from '../shared/advice';
 import { CardError } from '../shared/cardstate';
 import { deleteVisual, listVisuals, setVisualPinned, undoVisual, visualsStamp } from '../shared/visuals';
+import { planView } from '../shared/plan';
 import { loadStats } from '../shared/stats';
+import { walk } from '../shared/steps';
 import { checkSetup, firstSessionText, reopenUnansweredSetup, saveSetup, setupInfo } from '../shared/setup';
 import { CHAT_IMAGE_MAX, chatBusy, chatDropFile, chatImage, chatPayload, chatStamp, chatText, pruneChatImages, saveChatImage, takesImages } from './chat';
 import { coachEnv } from './coach';
@@ -197,6 +200,7 @@ function boot() {
   return {
     problems: stats.problems.map((p) => ({ ...p, why: why.get(p.id) ?? '' })),
     state: loadState(),
+    plan: planView(stats.problems), // the coach's newest decision: what to do now
     taxonomy: loadTaxonomy(),
     settings: { coachReviews: loadConfig().coachReviews, scoring: loadConfig().scoring },
     setupDone: loadConfig().setupDone, // false: the window shows the first-run screen (client/src/shell/Setup.tsx)
@@ -282,7 +286,7 @@ const routes: [string, RegExp, Handler][] = [
     readyMeta(m[1]);
     const { submission, result } = await submit(m[1], requireCode(body), asLang(body.lang));
     if (loadConfig().coachReviews) coach.request('review', `/gym-review ${submission.n}`);
-    return { ...publicResult(result), n: submission.n, inputs: result.inputs, lc: result.lc && { runtime: result.lc.runtime, runtimePercentile: result.lc.runtimePercentile } };
+    return { ...publicResult(result), n: submission.n, inputs: result.inputs, lc: result.lc && { id: result.lc.id, runtime: result.lc.runtime, runtimePercentile: result.lc.runtimePercentile, memory: result.lc.memory, memoryPercentile: result.lc.memoryPercentile } };
   }],
   ['GET', /^\/api\/submission\/(\d+)$/, (m) => {
     const s = findSubmission(Number(m[1]));
@@ -331,6 +335,7 @@ const routes: [string, RegExp, Handler][] = [
     readyMeta(m[1]);
     return readApproach(m[1]);
   }],
+  ['GET', /^\/api\/walk\/([^/]+)(?:\/([\w-]+))?$/, (m) => { readyMeta(m[1]); return walk(m[1], m[2]); }],
   ['GET', /^\/api\/stats$/, () => loadStats()],
   ...updateRoutes, // a newer release: GET the state, POST install (shared/updates.ts)
   // Reads the outside platforms now (the timer in main() does it every 30 minutes). The page hears of new days through `changed`.
@@ -424,7 +429,13 @@ const routes: [string, RegExp, Handler][] = [
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new HttpError(400, 'only http and https links can be opened');
     // a server under test opens nothing: a check that clicked a link once put a page in his real browser
-    if (!NO_SYNC) spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url.href], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    if (!NO_SYNC) openInBrowser(url.href);
+    return { ok: true };
+  }],
+  // LeetCode's sign-in page, in the browser the gym reads the login from (any other would not help)
+  ['GET', /^\/api\/leetcode-login$/, () => loginStatus()],
+  ['POST', /^\/api\/leetcode-login$/, (_m, body) => {
+    if (!NO_SYNC) openInBrowser('https://leetcode.com/accounts/login/', String(body.browser ?? ''));
     return { ok: true };
   }],
   ['POST', /^\/api\/tabs$/, (_m, body) => {
@@ -564,7 +575,7 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, pa
     }
     send(404, { error: 'not found' });
   } catch (e: any) {
-    send(e instanceof HttpError ? e.status : 400, { error: e.message || String(e) });
+    send(e instanceof HttpError ? e.status : 400, { error: e.message || String(e), signIn: e.signIn });
   }
 }
 
@@ -689,6 +700,8 @@ function watchGym() {
       visuals: visualsStamp(),
       coach: stamp(P.data('coach.json')),
       chat: chatStamp(),
+      plan: stamp(P.data('plan.json')),
+      code: ids.map((id) => stamp(P.workspace(id)) + stamp(P.workspace(id, 'java'))).join('|'), // the line-by-line card plays his newest code
       data: ['events.jsonl', 'submissions.jsonl', 'mistakes.jsonl', 'taxonomy.json', 'outside.json', 'contests.json'].map((f) => stamp(P.data(f))).join('|'),
       problems: ids.map((id) => `${id}=${stamp(path.join(P.problems(), id, 'meta.json'))}`).join('|'),
     };

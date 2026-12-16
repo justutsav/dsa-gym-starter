@@ -1,0 +1,93 @@
+/* Line by line: his code with the running line lit and what it did written under it, and the values beside or below.
+   Lists are one strip cut by thin lines, not a row of boxes; chalk is the one thing that just changed. */
+.walk { container-type: inline-size; }
+.walk-pick { width: auto; height: 26px; margin-left: auto; padding-block: 0; font-size: var(--fs-label); }
+.walk-note { margin: var(--s-2h) 0 0; color: var(--text-2); font-size: var(--fs-body); }
+.walk-player { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); min-width: 0; margin-top: var(--s-2h); border-radius: var(--r-control); }
+.walk-player:focus { outline: none; }
+.walk-player:focus-visible .walk-range { outline: 1px solid var(--accent); outline-offset: 3px; }
+.walk-bar { display: flex; align-items: center; gap: var(--s-1h); }
+.walk-count { flex: none; min-width: 52px; color: var(--text); font-size: var(--fs-label); text-align: right; white-space: nowrap; }
+.walk-count i { color: var(--text-3); font-style: normal; }
+.walk-range { border-radius: var(--r-control); flex: 1; min-width: 40px; height: 24px; margin: 0 var(--s-1); appearance: none; background: none; cursor: pointer; }
+.walk-range::-webkit-slider-runnable-track { height: 4px; border-radius: var(--r-bar); background: linear-gradient(to right, var(--text-2) var(--done), var(--line-strong) var(--done)); }
+.walk-range::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: var(--r-pill); background: var(--accent); }
+.walk-body { display: grid; gap: var(--s-4); min-width: 0; }
+
+.walk-code { --most: 255px; position: relative; height: min(var(--most), calc(var(--lines) * 21px + 45px)); /* whole lines of 21px, the lit one with its sentence, and the border: no line is cut */ border-block: var(--s-2) solid var(--ground); overflow: auto; border-radius: var(--r-control); background: var(--ground); font: var(--fs-code) / 21px var(--mono); scrollbar-width: none; }
+.walk-lines { min-width: max-content; }
+.walk-line { position: relative; display: grid; grid-template-columns: 34px max-content; padding-right: var(--s-4); white-space: pre; }
+.walk-line > i { padding-right: var(--s-2h); color: var(--text-3); font-style: normal; text-align: right; user-select: none; }
+.walk-line.is-side > code { opacity: 0.5; } /* reading the input, declarations: not his idea */
+.walk-line.is-on { padding-block: var(--s-1); background: var(--hover); }
+.walk-line.is-on > i { color: var(--text); font-weight: 600; }
+.walk-say { position: sticky; left: 34px; grid-column: 2; display: flex; align-items: baseline; gap: var(--s-1h); width: max-content; max-width: calc(100cqw - 78px); margin: 0; color: var(--accent); font: 600 var(--fs-title) / 1.4 var(--font); white-space: normal; overflow-wrap: anywhere; }
+.walk-line.is-no .walk-say { color: var(--text-2); }
+.walk-line.is-bad { background: var(--wa-bg); }
+.walk-line.is-bad .walk-say { color: var(--wa); }
+.walk-say :is(.i, .lucide) { flex: none; align-self: center; width: 15px; height: 15px; }
+
+.walk-picture { display: grid; align-content: start; gap: var(--s-4); min-width: 0; min-height: 180px; } /* the page under it stays put while values come and go */
+.walk-name { color: var(--text-3); font: var(--fs-label) var(--mono); }
+.walk-name small { margin-left: var(--s-2); font: var(--fs-meta) var(--font); }
+.walk-big { display: grid; gap: var(--s-1); min-width: 0; }
+.walk-big.is-new > .walk-name { color: var(--accent); }
+
+/* one number each: its name small, its value large */
+.walk-values { display: flex; flex-wrap: wrap; gap: var(--s-2h) var(--s-5); margin: 0; }
+.walk-values > div { display: grid; gap: 2px; min-width: 28px; }
+.walk-values dt { color: var(--text-3); font: var(--fs-label) var(--mono); }
+.walk-values dd { margin: 0; color: var(--text-2); font: 500 var(--fs-object) / 1.2 var(--mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.walk-values s { margin-right: var(--s-1h); color: var(--text-3); font-size: var(--fs-body); }
+.walk-values .is-new dt { color: var(--accent); }
+.walk-values .is-new dd { color: var(--accent); font-weight: 700; animation: walk-in var(--t-med) var(--ease); }
+.walk-values .is-none dd { color: var(--text-3); font: var(--fs-label) / 21px var(--font); }
+@keyframes walk-in { from { transform: translateY(6px); opacity: 0; } }
+
+.walk-scroll { max-width: 100%; overflow-x: auto; padding-bottom: var(--s-0); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.walk-strip { display: flex; flex-wrap: wrap; row-gap: var(--s-1h); margin: 0; padding: 0; list-style: none; } /* a long one goes on below: the cell that changed is never out of sight */
+.walk-strip > li { display: grid; grid-template-rows: 36px 16px 16px; justify-items: stretch; min-width: 36px; text-align: center; }
+.walk-strip b { display: grid; place-items: center; padding: 0 var(--s-2); background: var(--raised); border-right: 1px solid var(--line-strong); color: var(--text); font: 500 var(--fs-emph) var(--mono); font-variant-numeric: tabular-nums; white-space: pre; transition: background-color var(--t-med), color var(--t-med); }
+.walk-strip > li:first-child b { border-radius: var(--r-control) 0 0 var(--r-control); }
+.walk-strip > li:last-child b { border-right: 0; border-radius: 0 var(--r-control) var(--r-control) 0; }
+.walk-strip > li:only-child b { border-radius: var(--r-control); }
+.walk-strip i { color: var(--text-3); font: var(--fs-meta) / 16px var(--mono); font-style: normal; }
+.walk-strip em { color: var(--accent); font: 600 var(--fs-meta) / 16px var(--mono); font-style: normal; white-space: nowrap; }
+.walk-strip .is-at i { color: var(--text); }
+.walk-strip .is-read b { background: var(--line-strong); box-shadow: inset 0 -2px 0 var(--accent); }
+.walk-strip .is-new b { background: var(--accent); color: var(--on-accent); }
+.walk-strip .is-none b, .walk-strip .is-out b { background: none; border: 1px dashed var(--line-strong); color: var(--text-3); font: var(--fs-label) var(--font); }
+.walk-strip:not([data-kind='arr'], [data-kind='str']) > li { grid-template-rows: 36px; }
+.walk-strip:not([data-kind='arr'], [data-kind='str']) em { display: none; }
+
+.walk-table { border-collapse: collapse; background: var(--raised); border-radius: var(--r-control); font: 500 var(--fs-body) var(--mono); font-variant-numeric: tabular-nums; }
+.walk-table th { padding-right: var(--s-2); background: var(--term-bg); color: var(--text-3); font: var(--fs-meta) var(--mono); }
+.walk-table td { min-width: 30px; height: 30px; padding: 0 var(--s-1h); border: 1px solid var(--line); text-align: center; transition: background-color var(--t-med); }
+.walk-table .is-more { border: 0; background: var(--term-bg); color: var(--text-3); font: var(--fs-label) var(--font); text-align: left; }
+.walk-table .is-read { background: var(--line-strong); box-shadow: inset 0 -2px 0 var(--accent); }
+.walk-table .is-new { background: var(--accent); color: var(--on-accent); }
+
+.walk-pairs { display: flex; flex-wrap: wrap; gap: var(--s-1h); margin: 0; padding: 0; list-style: none; font: var(--fs-emph) var(--mono); font-variant-numeric: tabular-nums; }
+.walk-pairs > li { display: grid; min-width: 40px; border-radius: var(--r-control); overflow: hidden; text-align: center; }
+.walk-pairs span { padding: 2px var(--s-2); background: var(--line); color: var(--text-2); font-size: var(--fs-label); }
+.walk-pairs b { padding: var(--s-1) var(--s-2); background: var(--raised); font-weight: 500; transition: background-color var(--t-med); }
+.walk-pairs .is-new b { background: var(--accent); color: var(--on-accent); }
+.walk-pairs .is-none b { border: 1px dashed var(--line-strong); border-radius: var(--r-control); background: none; color: var(--text-3); font: var(--fs-label) var(--font); }
+
+/* a call goes one step down and to the right; on the way back up it says what it gave */
+.walk-dive { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font: var(--fs-body) var(--mono); }
+.walk-dive > li { display: flex; align-items: baseline; gap: var(--s-1h); width: max-content; max-width: 100%; margin-left: calc(var(--depth) * 16px); padding: 3px var(--s-2h); border-left: 2px solid var(--line-strong); color: var(--text-2); }
+.walk-dive code { font: inherit; overflow-wrap: anywhere; }
+.walk-dive > li > span { color: var(--text-3); font: var(--fs-label) var(--font); }
+.walk-dive > li > b { color: var(--text); font-weight: 600; }
+.walk-dive .is-now { border-left-color: var(--accent); background: var(--hover); color: var(--accent); font-weight: 600; }
+.walk-dive .is-done { border-left-style: dashed; }
+.walk-dive .is-done:not(.is-now) { color: var(--text-3); }
+.walk-out { max-height: 120px; overflow: auto; margin: 0; padding: var(--s-2) var(--s-2h); border-radius: var(--r-control); background: var(--ground); color: var(--text); font: var(--fs-code) / 20px var(--mono); white-space: pre-wrap; }
+
+@container (min-width: 700px) {
+  .walk-body { grid-template-columns: minmax(0, 11fr) minmax(0, 10fr); gap: var(--s-5); }
+  .walk-code { --most: 381px; }
+  .walk-say { max-width: calc(52cqw - 78px); }
+}
+@media (prefers-reduced-motion: reduce) { .walk-values .is-new dd { animation: none; } }

@@ -2,7 +2,7 @@
 // server, so a reload re-attaches. Collapsing leaves a 44px rail that never vanishes; the terminal stays mounted
 // (its screen survives). State is a shape and a word: idle = grey dot, busy = turning loader + verb, unavailable = red ring.
 // Tabs, as in a browser (owner, 2026-11-29, like HQ's Claude panel): the coach first, then up to three Claude tabs, each his
-// own Claude Code working on the app (server/tabs.ts). Ctrl+Tab and Ctrl+Shift+Tab move through them.
+// own Claude Code working on the app (server/tabs.ts). Ctrl+Tab and Ctrl+Shift+Tab move through them; he drags them into his own order.
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
@@ -15,7 +15,7 @@ import {
   BotMessageSquare, CircleAlert, History, Lightbulb, Loader, Maximize2, MessageSquare, Minimize2, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Plus, RotateCw, ScanSearch, Send, Shapes, Sparkles,
   SquareTerminal, Unplug, X,
 } from '../ui/icons';
-import { Divider, useStored } from '../util';
+import { Divider, isStringList, useStored } from '../util';
 import { Advice } from './Advice';
 import { Chat, type ChatHandle } from './Chat';
 import { type VisualCard, Visuals } from './Visuals';
@@ -182,6 +182,34 @@ function Term({ tab, open, shown, onTerm }: { tab?: string; open: boolean; shown
   return <div className={`term-host${shown ? '' : ' is-behind'}`} aria-hidden={!shown || undefined} ref={host} data-tab={tab ?? 'coach'} />;
 }
 
+/** Drag a tab to its place, as in a browser: it follows the pointer, the others make room, and `drop` gets its old and new
+ *  place. A press that does not move stays a click. Done on the elements, so nothing in the dock renders until the drop. */
+function dragTab(e: React.PointerEvent<HTMLElement>, drop: (from: number, to: number) => void) {
+  if (e.button !== 0) return;
+  const el = e.currentTarget, all = [...el.parentElement!.children] as HTMLElement[], from = all.indexOf(el);
+  const box = all.map((t) => ({ left: t.offsetLeft, right: t.offsetLeft + t.offsetWidth }));
+  const me = box[from], gap = all.length > 1 ? box[1].left - box[0].right : 0, x0 = e.clientX;
+  const place = (t: HTMLElement, dx: number) => { t.style.transform = dx ? `translateX(${dx}px)` : ''; };
+  let to = from, dx = 0, on = false;
+  const move = (m: PointerEvent) => {
+    if (!on && Math.abs(m.clientX - x0) < 5) return;
+    if (!on) { on = true; el.setPointerCapture(m.pointerId); el.classList.add('is-moving'); }
+    dx = Math.max(box[0].left - me.left, Math.min(box[all.length - 1].right - me.right, m.clientX - x0));
+    const mid = (me.left + me.right) / 2 + dx;
+    to = box.filter((b, k) => k !== from && (b.left + b.right) / 2 < mid).length;
+    all.forEach((t, k) => place(t, k === from ? dx : (k > from && k <= to ? -1 : k < from && k >= to ? 1 : 0) * (me.right - me.left + gap)));
+  };
+  const end = (u: PointerEvent) => {
+    for (const [type, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]] as const) removeEventListener(type, f);
+    if (!on) return;
+    el.classList.remove('is-moving');
+    all.forEach((t) => place(t, 0));
+    if (u.type === 'pointerup' && to !== from) drop(from, to);
+    requestAnimationFrame(() => el.animate([{ transform: `translateX(${me.left + dx - el.offsetLeft}px)` }, { transform: 'none' }], { duration: 120, easing: 'ease-out' })); // from under the pointer into its place
+  };
+  for (const [type, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]] as const) addEventListener(type, f);
+}
+
 export function CoachDock({ ref, boot, problem, side, open, full, width, reviews, onToggle, onFull, onResize, onResizeTo, onResizeEnd, onReviews }: {
   ref?: React.Ref<DockHandle>; boot: Boot; problem: string | null; side: Side; open: boolean; full: boolean; width: number | null; reviews: boolean;
   onToggle(): void; onFull(): void; onResize(delta: number): void; onResizeTo(x: number): void; onResizeEnd(): void; onReviews(on: boolean): void;
@@ -196,6 +224,12 @@ export function CoachDock({ ref, boot, problem, side, open, full, width, reviews
   const [tabs, setTabs] = useState<TabInfo[]>(boot.tabs);
   const [active, setActive] = useStored('dock.tab', 'coach', (v) => typeof v === 'string');
   const current = active === 'advice' || active === 'visuals' || tabs.some((t) => t.id === active) ? active : 'coach';
+  // The tabs stand in his order (owner, 2026-12-16: "the user can move the tabs according to their needs"): dragged, or
+  // Ctrl+Shift+PgUp / PgDn for the open one, as in a browser. A new Claude tab joins at the end.
+  const [order, setOrder] = useStored<string[]>('dock.order', [], isStringList);
+  const here = ['coach', 'advice', 'visuals', ...tabs.map((t) => t.id)];
+  const all = [...order.filter((id) => here.includes(id)), ...here.filter((id) => !order.includes(id))];
+  const moveTab = (from: number, to: number) => { const next = [...all]; next.splice(to, 0, ...next.splice(from, 1)); setOrder(next); };
   // The coach is a chat or its own terminal (owner, 2026-12-15): two views of one conversation. The terminal stays mounted
   // behind the chat, so the program under it always has a screen of the pane's size.
   const [view, setView] = useStored<'chat' | 'term'>('coach.view', 'chat', (v) => v === 'chat' || v === 'term');
@@ -289,7 +323,7 @@ export function CoachDock({ ref, boot, problem, side, open, full, width, reviews
     if (want.current === current && (t || (current === 'coach' && coachView === 'chat'))) { want.current = ''; focusTab(current); }
     // a narrow dock scrolls the tab strip: keep the open tab in sight
     aside.current?.querySelector('.dock-ctab.is-on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [current, tabs.length]);
+  }, [current, tabs.length, order]);
   // Ctrl+Tab and Ctrl+Shift+Tab move through the tabs, Ctrl+1..8 picks one, Ctrl+9 the last, as in a browser; Ctrl+T opens a Claude tab, Ctrl+W closes the open
   // one. A collapsed dock opens first, except for Ctrl+W: it never closes a tab he cannot see.
   useEffect(() => {
@@ -299,13 +333,19 @@ export function CoachDock({ ref, boot, problem, side, open, full, width, reviews
       const isNew = e.key.toLowerCase() === 't' && !e.shiftKey;
       const isClose = e.key.toLowerCase() === 'w' && !e.shiftKey;
       const n = !e.shiftKey && /^Digit[1-9]$/.test(e.code) ? Number(e.code.slice(5)) : 0; // Ctrl+1..8 the nth tab, Ctrl+9 the last
-      if (e.key !== 'Tab' && !isNew && !isClose && !n) return;
+      const step = e.shiftKey ? ({ PageUp: -1, PageDown: 1 } as Record<string, number>)[e.key] ?? 0 : 0; // moves the open tab
+      if (e.key !== 'Tab' && !isNew && !isClose && !n && !step) return;
       e.preventDefault(); // for Ctrl+W also: the app window must not close on it (closing stops the server)
       e.stopPropagation();
       if (isClose) {
         if (!open || e.repeat) return;
         if (tabs.some((t) => t.id === current)) closeTab(current);
         else toast({ message: 'Ctrl+W closes Claude tabs only: the coach, Advice and Visuals stay' });
+        return;
+      }
+      if (step) {
+        const from = all.indexOf(current), to = from + step;
+        if (open && to >= 0 && to < all.length) moveTab(from, to);
         return;
       }
       if (!open) onToggle();
@@ -315,14 +355,13 @@ export function CoachDock({ ref, boot, problem, side, open, full, width, reviews
         else newTab();
         return;
       }
-      const all = ['coach', 'advice', 'visuals', ...tabs.map((t) => t.id)];
       if (n) {
         const id = n === 9 ? all[all.length - 1] : all[n - 1];
         if (id) pick(id);
         return;
       }
-      const order = beside ? all.filter((id) => id !== 'advice' && id !== 'visuals') : all; // those two are in sight already
-      pick(order[(order.indexOf(current) + (e.shiftKey ? -1 : 1) + order.length) % order.length]);
+      const ring = beside ? all.filter((id) => id !== 'advice' && id !== 'visuals') : all; // those two are in sight already
+      pick(ring[(ring.indexOf(current) + (e.shiftKey ? -1 : 1) + ring.length) % ring.length]);
     };
     addEventListener('keydown', onKey, true);
     return () => removeEventListener('keydown', onKey, true);
@@ -345,9 +384,9 @@ export function CoachDock({ ref, boot, problem, side, open, full, width, reviews
     api<TabInfo>('POST', 'tabs', t ? { cols: t.cols, rows: t.rows } : {}).then((tab) => pick(tab.id), failed);
   };
   const closeTab = (id: string) => {
-    const order = ['coach', ...tabs.map((t) => t.id)];
-    const i = order.indexOf(id);
-    api('POST', `tabs/${id}/close`).then(() => { if (current === id) pick(order[i + 1] ?? order[i - 1]); }, failed);
+    const chats = all.filter((x) => x !== 'advice' && x !== 'visuals');
+    const i = chats.indexOf(id);
+    api('POST', `tabs/${id}/close`).then(() => { if (current === id) pick(chats[i + 1] ?? chats[i - 1]); }, failed);
   };
   // every coach action brings the coach's tab forward
   const ask = (kind: string, body: object = {}) => { setLast(kind); setActive('coach'); return api<Status>('POST', `coach/${kind}`, body).then(setStatus, failed); };
@@ -369,29 +408,33 @@ export function CoachDock({ ref, boot, problem, side, open, full, width, reviews
       <div className={`dock-panel${beside ? ' has-beside' : ''}`} hidden={!open}>
         <header className="dock-head">
           <div className="dock-tabs" role="tablist" aria-label="Coach and Claude tabs" onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY; }}>
-            <span className={`dock-ctab${current === 'coach' ? ' is-on' : ''}`}>
-              <button type="button" role="tab" aria-selected={current === 'coach'} aria-label="Coach" data-action="tab-coach" data-tip="The coach" data-kbd="Ctrl+1" onClick={() => pick('coach')}>
-                <BotMessageSquare aria-hidden="true" /><span className="dock-ctab-word">Coach</span>
-              </button>
-              <span className={`pill pill-${state}`} role="status" aria-label={`${word}${queued}`}><Mark state={state} /><span className="pill-word">{word}{queued}</span></span>
-            </span>
-            <span className={`dock-ctab${current === 'advice' ? ' is-on' : ''}`}>
-              <button type="button" role="tab" aria-selected={current === 'advice'} aria-controls="advice-panel" aria-label={adviceNew ? 'Advice, new' : 'Advice'} data-action="tab-advice" data-tip={adviceTip} data-kbd="Ctrl+2" onClick={() => pick('advice')}>
-                <Sparkles aria-hidden="true" /><span className="dock-ctab-word">Advice</span>{adviceNew && <Chip className="advice-new">New</Chip>}
-              </button>
-            </span>
-            <span className={`dock-ctab${current === 'visuals' ? ' is-on' : ''}`}>
-              <button type="button" role="tab" aria-selected={current === 'visuals'} aria-controls="visuals-panel" aria-label={visualsNew ? 'Visuals, new' : 'Visuals'} data-action="tab-visuals" data-tip={visualsTip} data-kbd="Ctrl+3" onClick={() => pick('visuals')}>
-                <Shapes aria-hidden="true" /><span className="dock-ctab-word">Visuals</span>{visualsNew && <Chip className="advice-new">New</Chip>}
-              </button>
-            </span>
-            {tabs.map((t, i) => (
-              <span key={t.id} className={`dock-ctab${current === t.id ? ' is-on' : ''}`}>
-                <button type="button" role="tab" aria-selected={current === t.id} data-tab={t.id} data-kbd={`Ctrl+${i + 4}`} onClick={() => pick(t.id)}
-                  data-tip={t.live ? 'Claude Code on the app' : 'Claude Code ended: press Enter in it to open the chat again'}>{t.title}</button>
-                <button type="button" className="dock-ctab-x" data-action="tab-close" aria-label={`Close ${t.title}`} data-tip={`Close ${t.title}`} data-kbd={SHORTCUTS.closeTab} onClick={() => closeTab(t.id)}><X aria-hidden="true" /></button>
-              </span>
-            ))}
+            {all.map((id, i) => {
+              const claude = tabs.find((t) => t.id === id);
+              const chip = { className: `dock-ctab${current === id ? ' is-on' : ''}`, onPointerDown: (e: React.PointerEvent<HTMLElement>) => dragTab(e, moveTab) };
+              const tab = { type: 'button' as const, role: 'tab', 'aria-selected': current === id, 'data-kbd': `Ctrl+${i + 1}`, onClick: () => pick(id) };
+              if (claude) return (
+                <span key={id} {...chip}>
+                  <button {...tab} data-tab={id} data-tip={claude.live ? 'Claude Code on the app' : 'Claude Code ended: press Enter in it to open the chat again'}>{claude.title}</button>
+                  <button type="button" className="dock-ctab-x" data-action="tab-close" aria-label={`Close ${claude.title}`} data-tip={`Close ${claude.title}`} data-kbd={SHORTCUTS.closeTab} onClick={() => closeTab(id)}><X aria-hidden="true" /></button>
+                </span>
+              );
+              if (id === 'coach') return (
+                <span key={id} {...chip}>
+                  <button {...tab} aria-label="Coach" data-action="tab-coach" data-tip="The coach">
+                    <BotMessageSquare aria-hidden="true" /><span className="dock-ctab-word">Coach</span>
+                  </button>
+                  <span className={`pill pill-${state}`} role="status" aria-label={`${word}${queued}`}><Mark state={state} /><span className="pill-word">{word}{queued}</span></span>
+                </span>
+              );
+              const [name, Icon, fresh, tip] = id === 'advice' ? ['Advice', Sparkles, adviceNew, adviceTip] as const : ['Visuals', Shapes, visualsNew, visualsTip] as const;
+              return (
+                <span key={id} {...chip}>
+                  <button {...tab} aria-controls={`${id}-panel`} aria-label={fresh ? `${name}, new` : name} data-action={`tab-${id}`} data-tip={tip}>
+                    <Icon aria-hidden="true" /><span className="dock-ctab-word">{name}</span>{fresh && <Chip className="advice-new">New</Chip>}
+                  </button>
+                </span>
+              );
+            })}
           </div>
           <IconButton icon={Plus} label={tabs.length >= MAX_TABS ? `At most ${MAX_TABS} Claude tabs` : 'New Claude tab: Claude Code on the app'} kbd={SHORTCUTS.newTab} data-action="tab-new"
             disabled={!status.available || tabs.length >= MAX_TABS} onClick={newTab} />
@@ -439,7 +482,7 @@ export function CoachDock({ ref, boot, problem, side, open, full, width, reviews
           )}
           <Chat ref={chat} shown={current === 'coach' && coachView === 'chat'} status={status} onTerminal={() => setView('term')} beside={beside} onCard={showCard} onSupport={setChatOk} />
           <Advice shown={adviceShown} beside={beside} problem={problem} onLatest={setAdviceLatest} onCoach={() => pick('coach')} />
-          <Visuals shown={visualsShown} beside={beside} onLatest={onVisual} off={!status.available} onDraw={(what) => void ask('visual', { text: what })} />
+          <Visuals shown={visualsShown} beside={beside} problem={problem} onLatest={onVisual} off={!status.available} onDraw={(what) => void ask('visual', { text: what })} />
         </div>
         <footer className="dock-foot">
           <Switch checked={reviews} onChange={onReviews} tip="The coach reviews every submission">Auto-review</Switch>
@@ -460,24 +503,18 @@ export function CoachDock({ ref, boot, problem, side, open, full, width, reviews
       {!open && (
         <>
           <IconButton icon={left ? PanelLeftOpen : PanelRightOpen} label="Open the coach" kbd={SHORTCUTS.dock} data-action="dock-open" onClick={onToggle} />
-          <button type="button" className={`dock-tab${current === 'coach' ? ' is-on' : ''}`} data-tip={`Coach · ${word}${queued} · open`} data-kbd={SHORTCUTS.dock}
-            aria-label={`Coach, ${word}: open`} onClick={() => openOn('coach')}>
-            <Mark state={state} /><span>Coach</span>
-          </button>
-          <button type="button" className={`dock-tab${current === 'advice' ? ' is-on' : ''}`} data-action="rail-advice" data-tip={`${adviceTip} · open`} data-kbd="Ctrl+2"
-            aria-label={`Advice${adviceNew ? ', something new' : ''}: open`} onClick={() => openOn('advice')}>
-            <Sparkles aria-hidden="true" /><span>Advice{adviceNew && <> · <b className="advice-rail-new">new</b></>}</span>
-          </button>
-          <button type="button" className={`dock-tab${current === 'visuals' ? ' is-on' : ''}`} data-action="rail-visuals" data-tip={`${visualsTip} · open`} data-kbd="Ctrl+3"
-            aria-label={`Visuals${visualsNew ? ', something new' : ''}: open`} onClick={() => openOn('visuals')}>
-            <Shapes aria-hidden="true" /><span>Visuals{visualsNew && <> · <b className="advice-rail-new">new</b></>}</span>
-          </button>
-          {tabs.map((t, i) => (
-            <button key={t.id} type="button" className={`dock-tab${current === t.id ? ' is-on' : ''}`} data-tab={t.id} data-tip={`${t.title} · open`} data-kbd={`Ctrl+${i + 4}`}
-              aria-label={`${t.title}: open`} onClick={() => openOn(t.id)}>
-              <span>{t.title}</span>
-            </button>
-          ))}
+          {all.map((id, i) => {
+            const claude = tabs.find((t) => t.id === id);
+            const tab = { type: 'button' as const, className: `dock-tab${current === id ? ' is-on' : ''}`, 'data-kbd': id === 'coach' ? SHORTCUTS.dock : `Ctrl+${i + 1}`, onClick: () => openOn(id) };
+            if (claude) return <button key={id} {...tab} data-tab={id} data-tip={`${claude.title} · open`} aria-label={`${claude.title}: open`}><span>{claude.title}</span></button>;
+            if (id === 'coach') return <button key={id} {...tab} data-tip={`Coach · ${word}${queued} · open`} aria-label={`Coach, ${word}: open`}><Mark state={state} /><span>Coach</span></button>;
+            const [name, Icon, fresh, tip] = id === 'advice' ? ['Advice', Sparkles, adviceNew, adviceTip] as const : ['Visuals', Shapes, visualsNew, visualsTip] as const;
+            return (
+              <button key={id} {...tab} data-action={`rail-${id}`} data-tip={`${tip} · open`} aria-label={`${name}${fresh ? ', something new' : ''}: open`}>
+                <Icon aria-hidden="true" /><span>{name}{fresh && <> · <b className="advice-rail-new">new</b></>}</span>
+              </button>
+            );
+          })}
           <IconButton icon={Plus} label={tabs.length >= MAX_TABS ? `At most ${MAX_TABS} Claude tabs` : 'New Claude tab: Claude Code on the app'} data-action="rail-tab-new"
             disabled={!status.available || tabs.length >= MAX_TABS} onClick={() => { onToggle(); newTab(); }} />
           <span className="dock-rail-sep" />

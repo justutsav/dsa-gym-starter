@@ -1,14 +1,16 @@
-# Prints the two leetcode.com cookies of the first signed-in browser (Brave, then Chrome, then Chromium; Default
-# profile) as JSON on stdout, for the gym server's pipe (shared/leetcode.ts runs it with python3 -I for each LeetCode
-# call). Never writes them anywhere else.
-# On failure it prints one code word on stderr and exits 1: no traceback, which could carry cookie bytes.
-import hashlib, json, os, sqlite3, subprocess, sys
+# Prints the two leetcode.com cookies of the browser he signed in with last, and that browser's id (shared/browsers.ts),
+# as JSON on stdout, for the gym server's pipe (shared/leetcode.ts runs it with python3 -I for each LeetCode call).
+# Looks in every profile of the Chromium family (Brave, Chrome, Edge, Vivaldi, Opera, Chromium) and the Firefox family.
+# With --check it prints the browser's id only: is there a login, and where? (Settings asks this.)
+# On failure it prints one code word on stderr, and on a second line the ids of the browsers it looked in, and exits 1:
+# no traceback, which could carry cookie bytes.
+import glob, hashlib, json, os, shutil, sqlite3, subprocess, sys, tempfile, time
 
 MAC = sys.platform == 'darwin'
 
 
-def die(code):
-    sys.stderr.write(code + '\n')
+def die(code, seen=()):
+    sys.stderr.write(code + '\n' + ' '.join(seen) + '\n')
     sys.exit(1)
 
 
@@ -32,23 +34,37 @@ else:
     try:
         from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
     except Exception:
-        die('no-module')
+        Cipher = None  # a Firefox login needs no key: only a Chromium one says so (NeedKeyring)
 
     def aes_cbc_decrypt(key, data):
+        if not Cipher:
+            raise NeedKeyring('no-module')
         d = Cipher(algorithms.AES(key), modes.CBC(b' ' * 16)).decryptor()
         return d.update(data) + d.finalize()
 
-# (folder under ~/.config, or ~/Library/Application Support on macOS; the keyring or keychain item with the key)
+# id, the folder that holds its profiles, the keyring (Linux) or keychain (macOS) item with its key
 if MAC:
-    BASE = '~/Library/Application Support'
-    BROWSERS = [('BraveSoftware/Brave-Browser', 'Brave Safe Storage'),
-                ('Google/Chrome', 'Chrome Safe Storage'),
-                ('Chromium', 'Chromium Safe Storage')]
+    BASE = '~/Library/Application Support/'
+    CHROMIUM = [('brave', ['BraveSoftware/Brave-Browser'], 'Brave Safe Storage'),
+                ('chrome', ['Google/Chrome'], 'Chrome Safe Storage'),
+                ('edge', ['Microsoft Edge'], 'Microsoft Edge Safe Storage'),
+                ('arc', ['Arc/User Data'], 'Arc Safe Storage'),
+                ('vivaldi', ['Vivaldi'], 'Vivaldi Safe Storage'),
+                ('opera', ['com.operasoftware.Opera'], 'Opera Safe Storage'),
+                ('chromium', ['Chromium'], 'Chromium Safe Storage')]
+    FIREFOX = [('firefox', ['Firefox/Profiles']), ('zen', ['zen/Profiles']), ('librewolf', ['librewolf/Profiles'])]
 else:
-    BASE = '~/.config'
-    BROWSERS = [('BraveSoftware/Brave-Browser', 'Brave Safe Storage'),
-                ('google-chrome', 'Chrome Safe Storage'),
-                ('chromium', 'Chromium Safe Storage')]
+    # a snap or a flatpak keeps its own home
+    BASE = '~/'
+    CHROMIUM = [('brave', ['.config/BraveSoftware/Brave-Browser', 'snap/brave/current/.config/BraveSoftware/Brave-Browser',
+                           '.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser'], 'Brave Safe Storage'),
+                ('chrome', ['.config/google-chrome', '.var/app/com.google.Chrome/config/google-chrome'], 'Chrome Safe Storage'),
+                ('edge', ['.config/microsoft-edge', '.var/app/com.microsoft.Edge/config/microsoft-edge'], 'Chromium Safe Storage'),
+                ('vivaldi', ['.config/vivaldi'], 'Chrome Safe Storage'),
+                ('opera', ['.config/opera', 'snap/opera/current/.config/opera'], 'Chromium Safe Storage'),
+                ('chromium', ['.config/chromium', 'snap/chromium/common/chromium'], 'Chromium Safe Storage')]
+    FIREFOX = [('firefox', ['.mozilla/firefox', 'snap/firefox/common/.mozilla/firefox', '.var/app/org.mozilla.firefox/.mozilla/firefox']),
+               ('zen', ['.zen', '.var/app/app.zen_browser.zen/.zen']), ('librewolf', ['.librewolf'])]
 
 
 class NeedKeyring(Exception):
@@ -95,22 +111,38 @@ def stored_key(label):
     return hashlib.pbkdf2_hmac('sha1', keyring_secret(label), b'saltysalt', 1, 16)
 
 
-def read(db, label):
-    # Linux v10: a browser with no keyring (WSL, a bare window manager) encrypts with Chromium's fixed password "peanuts"
-    keys = {} if MAC else {b'v10': hashlib.pbkdf2_hmac('sha1', b'peanuts', b'saltysalt', 1, 16)}
+WANTED = ('LEETCODE_SESSION', 'csrftoken')
+FROM_1601 = 11644473600 * 10**6  # Chromium counts microseconds from 1601
+
+
+def chromium_rows(db):
+    """Its two LeetCode cookies, still encrypted: {name: bytes}, and when he signed in. An ended one is left out."""
     # immutable: the browser keeps the file open; this reads it without a lock
     con = sqlite3.connect('file:' + db + '?immutable=1', uri=True)
     version = int(con.execute("select value from meta where key='version'").fetchone()[0])
-    out = {}
-    for name, enc in con.execute(
-            "select name, encrypted_value from cookies where host_key in ('.leetcode.com','leetcode.com') "
+    out, made, now = {}, 0, int(time.time() * 10**6) + FROM_1601
+    for name, enc, at, ends in con.execute(
+            "select name, encrypted_value, creation_utc, expires_utc from cookies where host_key in ('.leetcode.com','leetcode.com') "
             "and name in ('LEETCODE_SESSION','csrftoken') order by expires_utc"):
-        tag = bytes(enc[:3])
+        if ends and ends < now:
+            continue
+        out[name] = bytes(enc)
+        if name == 'LEETCODE_SESSION':
+            made = at - FROM_1601
+    return out, made, version
+
+
+def chromium_open(rows, version, label):
+    # Linux v10: a browser with no keyring (WSL, a bare window manager) encrypts with Chromium's fixed password "peanuts"
+    keys = {} if MAC else {b'v10': hashlib.pbkdf2_hmac('sha1', b'peanuts', b'saltysalt', 1, 16)}
+    out = {}
+    for name, enc in rows.items():
+        tag = enc[:3]
         if tag == STORED and tag not in keys:
             keys[tag] = stored_key(label)
         if tag not in keys:
             continue
-        plain = aes_cbc_decrypt(keys[tag], bytes(enc[3:]))
+        plain = aes_cbc_decrypt(keys[tag], enc[3:])
         plain = plain[:-plain[-1]]  # PKCS#7 padding
         if version >= 24:
             plain = plain[32:]  # cookie db version 24+: a sha256 of the host comes first
@@ -118,29 +150,64 @@ def read(db, label):
     return out
 
 
-def cookie_db(folder):
-    """The profile's cookie file, or None. macOS: Default/Cookies or, in newer browsers, Default/Network/Cookies."""
-    root = os.path.join(os.path.expanduser(BASE), folder, 'Default')
-    found = [p for p in [os.path.join(root, 'Cookies')] + ([os.path.join(root, 'Network', 'Cookies')] if MAC else [])
-             if os.path.exists(p)]
-    return max(found, key=os.path.getmtime) if found else None
+def firefox_rows(db):
+    """Firefox keeps cookies unencrypted, locks the file and leaves the newest ones in its -wal: read a private copy, gone at once."""
+    with tempfile.TemporaryDirectory(dir='/dev/shm' if os.path.isdir('/dev/shm') else None) as d:
+        for end in ('', '-wal'):
+            if os.path.exists(db + end):
+                shutil.copy(db + end, os.path.join(d, 'c' + end))
+        con = sqlite3.connect(os.path.join(d, 'c'))
+        out, made = {}, 0
+        for name, value, at, ends in con.execute(
+                "select name, value, creationTime, expiry from moz_cookies where host in ('.leetcode.com','leetcode.com') "
+                "and name in ('LEETCODE_SESSION','csrftoken')"):
+            if ends / (1000 if ends > 10**11 else 1) < time.time():  # milliseconds in newer versions
+                continue
+            out[name] = value
+            if name == 'LEETCODE_SESSION':
+                made = at
+        con.close()
+        return out, made
 
 
-found, why = False, 'signed-out'
-for folder, label in BROWSERS:
-    db = cookie_db(folder)
-    if not db:
-        continue
-    found = True
+def profiles(folders, *inside):
+    """Every file of the folders' profiles that matches."""
+    return [p for f in folders for end in inside for p in glob.glob(os.path.join(glob.escape(os.path.expanduser(BASE + f)), end))]
+
+
+seen, logins, why = [], [], 'signed-out'  # logins: (when he signed in, browser, how to open it)
+for browser, folders, label in CHROMIUM:
+    for db in profiles(folders, '*/Cookies', '*/Network/Cookies', 'Cookies'):  # Opera's profile is the folder itself
+        if browser not in seen:
+            seen.append(browser)
+        try:
+            rows, made, version = chromium_rows(db)
+            if set(rows) == set(WANTED):
+                logins.append((made, browser, lambda rows=rows, version=version, label=label: chromium_open(rows, version, label)))
+        except Exception:
+            why = 'unreadable'
+for browser, folders in FIREFOX:
+    for db in profiles(folders, '*/cookies.sqlite'):
+        if browser not in seen:
+            seen.append(browser)
+        try:
+            rows, made = firefox_rows(db)
+            if set(rows) == set(WANTED):
+                logins.append((made, browser, lambda rows=rows: rows))
+        except Exception:
+            why = 'unreadable'
+
+for made, browser, read in sorted(logins, key=lambda x: -x[0]):  # the one he signed in with last
     try:
-        out = read(db, label)
+        out = {'browser': browser} if '--check' in sys.argv else {**read(), 'browser': browser}
     except NeedKeyring as e:
-        why = str(e)
+        why, seen = str(e), [browser]
         continue
     except Exception:
-        why = why if why != 'signed-out' else 'unreadable'
+        why = 'unreadable'
         continue
-    if set(out) == {'LEETCODE_SESSION', 'csrftoken'} and out['LEETCODE_SESSION']:
+    if '--check' in sys.argv or all(out.get(k) for k in WANTED):
         print(json.dumps(out))
         sys.exit(0)
-die(why if found else 'no-browser')
+    why = 'unreadable'
+die(why if seen else 'no-browser', seen)
