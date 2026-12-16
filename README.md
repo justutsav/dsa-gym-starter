@@ -303,11 +303,12 @@ cd ~/dsa-gym/gym && claude
 - **Solution** unlocks on Accepted, or with "Give up and view" (the problem then counts as studied).
 - **Approach**: nudges that open one at a time (the first one opened before solving costs 5 points, once).
 - **Coach**: chat with it, or use Hint, Review and New problem. It never
-  edits your code: a permission rule blocks writes to `workspace/`. Problems you bring from outside
+  edits your code: a permission rule blocks writes to `workspace/`. Asked for corrected code,
+  it changes only the wrong lines of yours; a faster way goes to the Advice tab. Problems you bring from outside
   the app are coached the same way and never touch a score.
 - **Notes**: one markdown file per topic in `gym/notes/`, headings are the branches. The coach edits
   them when you ask.
-- **Dashboard**: progress map, activity calendar, the day's solved problems as links you can copy, topic by level,
+- **Dashboard**: progress map, activity calendar, the day's SmartInterviews problems as links you can copy, topic by level,
   mistakes by week, score sheet.
   `gym stats` prints the same numbers.
 - **Learnings**: `gym/learnings.md`, kept by the coach.
