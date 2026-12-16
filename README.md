@@ -214,10 +214,10 @@ the key is used.
 
 ## Phone app (optional)
 
-An alarm 15 minutes before each coding contest (Codeforces, LeetCode, CodeChef, HackerRank). It reads the public
-contest lists by itself; the laptop can be off. In its settings: 5 minutes to 1 hour before, an alarm or a normal
-notification, snooze, how long it rings, a list of the day's contests each morning (on, at 8:00) and an earlier quiet
-heads-up (off). "Rated only" keeps the rated contests.
+A notification 1 hour before each coding contest and an alarm 15 minutes before it (Codeforces, LeetCode, CodeChef,
+HackerRank). It reads the public contest lists by itself; the laptop can be off. The button at the top right opens
+Options: the notification and the alarm each have their own switch and time, and there are snooze, how long it rings,
+a list of the day's contests each morning (on, at 8:00), the platforms, and "Rated only".
 
 ### On Android
 
@@ -226,8 +226,7 @@ heads-up (off). "Rated only" keeps the rated contests.
 2. Under **Assets**, tap `dsa-gym-<version>.apk` to download it, then open the download.
 3. Android asks to let your browser install apps: allow it, go back and tap **Install**. If Play Protect warns about
    an unknown app, choose to install anyway (it is built from this repository, not from the Play Store).
-4. Open **DSA Gym** and allow notifications and alarms when it asks. "Ring a test alarm" in its settings checks that it
-   rings.
+4. Open **DSA Gym** and allow notifications and alarms when it asks.
 
 ### On an iPhone
 
@@ -235,10 +234,11 @@ Apple installs no app from a link outside its store, so this takes a Mac or Wind
 
 1. On the computer, download `dsa-gym-<version>.ipa` under **Assets** of the
    [latest release](https://github.com/justutsav/dsa-gym-starter/releases/latest), and install [Sideloadly](https://sideloadly.io).
+   On Windows it also needs Apple's own iTunes and iCloud, not the Microsoft Store ones: [get both here](https://sideloadly.io/#download).
 2. Connect the iPhone, open the `.ipa` in Sideloadly and sign it with your Apple ID.
 3. On the iPhone, trust your Apple ID in Settings, General, VPN & Device Management, and turn on Developer Mode in
    Settings, Privacy & Security.
-4. Open **DSA Gym** and allow alarms and notifications. "Ring a test alarm" in its settings checks that it rings.
+4. Open **DSA Gym** and allow alarms and notifications.
 
 With a free Apple ID the app runs for 7 days; then repeat step 2. On iOS 26 it sets real alarms with Snooze and Stop
 (the Snooze button has not been tried on a real iPhone yet; if it does nothing, use Stop).
@@ -249,7 +249,8 @@ On iOS 16 to 18 it sends a normal notification, which Silent mode mutes.
 When a new version is out, the app shows a card. Install moves this folder to the new release (`git` fast-forward,
 then a build) and the app restarts on its own. A folder with your own changes is left alone: update it by hand.
 
-The phone app shows the same card: on Android, Install opens the new `.apk`; on an iPhone it opens the release page.
+The phone app tells you too. From version 0.1.7 on, an Android phone downloads the update inside the app and opens Android's
+installer (the first time, allow installs from DSA Gym); an iPhone opens the release page.
 
 ## C++ or Java
 
@@ -308,7 +309,8 @@ cd ~/dsa-gym/gym && claude
 - **Contests**: the next contests of four platforms, with a "Rated only" filter.
 - **Visuals**: the coach draws what it explains: arrays with their pointers, trees, graphs, linked lists, grids, bits, a
   roadmap of your plan, and walk-throughs you step with the arrow keys. Ask in the chat, or press My code, The idea or
-  My roadmap in the Visuals tab. Pin a drawing to keep it on top; Remove has an Undo.
+  My roadmap in the Visuals tab. Pin a drawing to keep it on top; Remove has an Undo. Your saved C++ code plays there
+  line by line, with what each line did (Linux, needs `gdb`).
 - Shortcuts: Alt+1 to Alt+6 switch views, Ctrl+1 to Ctrl+8 the tabs of the coach's pane, Ctrl+N new problem, Ctrl+H hint,
   Ctrl+, settings (all of them are in Settings, Shortcuts).
 
