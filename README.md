@@ -190,7 +190,8 @@ bottom of the pane. The Hint, Review and New problem buttons work after that.
 
 ## First start
 
-Four short steps, each of which you can skip: your name; your handles on Codeforces, LeetCode, CodeChef, HackerRank and
+Five short steps, each of which you can skip: your name; the language you code in, C++ or Java (new problems open in
+it); your handles on Codeforces, LeetCode, CodeChef, HackerRank and
 SmartInterviews (leave one empty and it is not linked); which agent is your coach (Antigravity CLI, Claude Code, Codex,
 Gemini CLI, or a command of your own, and optionally an OpenRouter key, below); and extras: a QR code for the phone app and two browser
 extensions. Change any of it later in Settings, "Profile, handles and agent". Your data stays in `~/dsa-gym/gym` on your
@@ -249,13 +250,15 @@ On iOS 16 to 18 it sends a normal notification, which Silent mode mutes.
 When a new version is out, the app shows a card. Install moves this folder to the new release (`git` fast-forward,
 then a build) and the app restarts on its own. A folder with your own changes is left alone: update it by hand.
 
-The phone app tells you too. From version 0.1.7 on, an Android phone downloads the update inside the app and opens Android's
-installer (the first time, allow installs from DSA Gym); an iPhone opens the release page.
+The phone app tells you too. On Android, **Update now** opens the new `.apk` in your browser: install it as in step 3 of
+[On Android](#on-android). An iPhone opens the release page. (Version 0.1.7 installed its updates itself; Play Protect
+blocked it for that, so 0.1.8 went back to the browser.)
 
 ## C++ or Java
 
 Choose the language beside the file name in the editor: `main.cpp` or `Main.java`. Run, Submit and the hidden tests work
-the same for both. In Java, your code must declare `public class Main`. LeetCode problems run in C++ only.
+the same for both. In Java, your code must declare `public class Main`; on a LeetCode problem it is LeetCode's
+`class Solution`, as in C++.
 
 **Debug** stops at your breakpoints and shows your variables, with gdb for C++ and jdb (part of the JDK) for Java. It works
 on Linux and on Windows through WSL, not on a Mac.
@@ -263,9 +266,10 @@ on Linux and on Windows through WSL, not on a Mac.
 ## LeetCode problems
 
 `gym add-leetcode <number, slug or link>` (the coach runs it for you) puts a LeetCode problem in Problems with its
-statement and the C++ `class Solution` template. Run judges the examples on your laptop and shows your `cout` lines.
+statement and LeetCode's `class Solution` template, in C++ and in Java (pick the language beside the file name). Run
+judges the examples on your laptop and shows your `cout` or `System.out` lines.
 Custom input also gets LeetCode's expected answer, and Submit sends the code to LeetCode; both use the login of your
-Brave or Chrome (sign in to leetcode.com there first; on Windows, the Chrome inside Ubuntu). Your `cout` lines are switched off when it is sent.
+Brave or Chrome (sign in to leetcode.com there first; on Windows, the Chrome inside Ubuntu). Your `cout` and `System.out` lines are switched off when it is sent.
 Problems with trees, linked lists or graphs: Submit works, Run on the laptop is not built yet.
 
 ## Problems from Codeforces, CodeChef, AtCoder and other sites
@@ -303,7 +307,8 @@ cd ~/dsa-gym/gym && claude
   the app are coached the same way and never touch a score.
 - **Notes**: one markdown file per topic in `gym/notes/`, headings are the branches. The coach edits
   them when you ask.
-- **Dashboard**: progress map, activity calendar, topic by level, mistakes by week, score sheet.
+- **Dashboard**: progress map, activity calendar, the day's solved problems as links you can copy, topic by level,
+  mistakes by week, score sheet.
   `gym stats` prints the same numbers.
 - **Learnings**: `gym/learnings.md`, kept by the coach.
 - **Contests**: the next contests of four platforms, with a "Rated only" filter.
