@@ -213,6 +213,11 @@ four characters), never logs it, and gives it only to the coach's agent, in its 
 Settings deletes it. If Claude Code was signed in to a Claude account before, run `/logout` once in the coach pane so
 the key is used.
 
+## Claude API key (optional)
+
+An Anthropic key (`sk-ant-`) goes in the same field and is kept the same way. The coach is then billed to that key, with the
+model and effort you pick; your Claude tabs stay on your own plan. The button under the chat switches between key and plan.
+
 ## Phone app (optional)
 
 A notification 1 hour before each coding contest and an alarm 15 minutes before it (Codeforces, LeetCode, CodeChef,
@@ -312,12 +317,16 @@ cd ~/dsa-gym/gym && claude
   mistakes by week, score sheet.
   `gym stats` prints the same numbers.
 - **Learnings**: `gym/learnings.md`, kept by the coach.
+- **Weekly**: ask the coach to plan your week, and seven days show as a trail of videos, problems and contests; the videos
+  play in the app. Below it, from Friday 18:00, a revision set of five problems on what you have practised (made by itself
+  with Claude Code as the coach; the switch turns it off).
+- **Code**: your own C++ and Java files in folders, with an input box and Run. No problem, no score.
 - **Contests**: the next contests of four platforms, with a "Rated only" filter.
 - **Visuals**: the coach draws what it explains: arrays with their pointers, trees, graphs, linked lists, grids, bits, a
   roadmap of your plan, and walk-throughs you step with the arrow keys. Ask in the chat, or press My code, The idea or
   My roadmap in the Visuals tab. Pin a drawing to keep it on top; Remove has an Undo. Your saved C++ code plays there
   line by line, with what each line did (Linux, needs `gdb`).
-- Shortcuts: Alt+1 to Alt+6 switch views, Ctrl+1 to Ctrl+8 the tabs of the coach's pane, Ctrl+N new problem, Ctrl+H hint,
+- Shortcuts: Alt+1 to Alt+8 switch views, Ctrl+1 to Ctrl+8 the tabs of the coach's pane, Ctrl+N new problem, Ctrl+H hint,
   Ctrl+, settings (all of them are in Settings, Shortcuts).
 
 Score = max(30, 100 − 10 × wrong − hint − 5 × reveals), fixed at the first Accepted.
