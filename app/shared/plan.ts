@@ -36,6 +36,7 @@ export function setPlan(why: string, args: string[]): Plan {
     const problems = rest.split(/[\s,]+/).filter(Boolean).flatMap((ref) => {
       const m = all.find((x) => x.id === ref || x.id.slice(0, 5) === ref);
       if (!m) bad.push(`no ready problem "${ref}" (gym stats lists them)`);
+      else if (m.set) bad.push(`${m.id} is in a weekly set: those stay in Weekly, never in the plan`);
       else if (seen.has(m.id)) bad.push(`${m.id} is in the plan twice`);
       else {
         seen.add(m.id);
@@ -93,5 +94,5 @@ export function planLine(v: PlanView | null): string {
   if (!v) return "[gym] No plan is set, so the app cannot tell him what to do now. Once you two agree what comes next: gym plan set (gym-plan skill).";
   const s = v.stages[v.at];
   const now = !s ? 'every stage is done: agree on a new one' : v.now ? `${s.name}, "${s.problems.find((p) => p.id === v.now)!.title}"` : `${s.name}, which has no open problem: add one to it`;
-  return `[gym] The plan he sees in the app: ${now}. If what comes next changes in this turn, run gym plan set before you answer (gym plan shows it).`;
+  return `[gym] The plan he sees in the app: ${now}. If what comes next changes in this turn, run gym plan set in this turn (gym plan shows it).`;
 }

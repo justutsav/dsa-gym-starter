@@ -3,7 +3,7 @@
 import type React from 'react';
 import { useEffect, useState } from 'react';
 import { Button, IconButton, toast, Verdict } from '../../ui';
-import { AlarmClock, Check, ChevronDown, ChevronUp, CircleAlert, ExternalLink, Eye, Info, Loader, Lock, Minus, PanelBottom, PanelRight, Play, SquareCode, TriangleAlert, X } from '../../ui/icons';
+import { AlarmClock, ArrowRight, Check, ChevronDown, ChevronUp, CircleAlert, ExternalLink, Eye, Info, Loader, Lock, Minus, PanelBottom, PanelRight, Play, SquareCode, TriangleAlert, X } from '../../ui/icons';
 import { api } from '../../api';
 import type { SignIn } from '../../../../shared/leetcode';
 import type { Diagnostic } from './Editor';
@@ -13,7 +13,7 @@ export interface TestRow { name: string; sample: boolean; status: string; timeMs
 export interface Result {
   kind: 'run' | 'submit';
   verdict: string; compiled: boolean; diagnostics: Diagnostic[]; compileOutput: string; passed: number; total: number;
-  maxTimeMs: number; sanitizer?: string; tests: TestRow[]; n?: number;
+  maxTimeMs: number; sanitizer?: string; tests: TestRow[]; n?: number; took?: number; // a Submit: its number, and the seconds since he opened the problem
   inputs?: Record<string, { input: string; expected: string }>;
   custom?: TestRow & { expected?: string; lcError?: string; lcSignIn?: SignIn }; // a LeetCode problem: LeetCode's own answer for the custom input
   notice?: string; // a LeetCode problem Run on this laptop cannot judge yet
@@ -78,9 +78,12 @@ interface Props {
   samplesOf?: string; // a problem from another site (its name): the gym has that page's samples only, so Submit is no verdict
   params?: string[]; // a LeetCode problem: its parameter names (inputs read `name = value`; Run is local, Submit goes to LeetCode)
   debug: React.ReactNode; // the Debug tab (DebugPane)
+  title: string;
+  before: string[]; // the verdicts of his submissions before this result
+  next?: { title: string; open(): void } | null; // the problem to go on with; null: not known yet
 }
 
-export function Console({ result, busy, error, signIn, reveal, revealCost, samples, open, onOpen, right, roomy, onRight, tab, onTab, custom, onCustom, onReveal, params, samplesOf, debug }: Props) {
+export function Console({ result, busy, error, signIn, reveal, revealCost, samples, open, onOpen, right, roomy, onRight, tab, onTab, custom, onCustom, onReveal, params, samplesOf, debug, title, before, next }: Props) {
   const tests = result?.compiled ? result.tests : [];
   const failing = tests.find((t) => t.status !== 'pass');
   const [sel, setSel] = useState<string | null>(null);
@@ -132,7 +135,9 @@ export function Console({ result, busy, error, signIn, reveal, revealCost, sampl
   }
 
   const body = open && !!(result || busy || error || tab === 'custom' || tab === 'debug'); // before the first run the console is its band
+  const ticket = body && tab === 'tests' && !error && result?.verdict === 'AC' && result.lc?.runtime ? result.lc : null;
   return (
+    <>
     <section className={`console panel ${body ? '' : 'console-bar'}`} aria-label="Console">
       <div className={`vband vband-${bandTone}`} role="status">
         {band}
@@ -176,6 +181,7 @@ export function Console({ result, busy, error, signIn, reveal, revealCost, sampl
                 })}
               </div>
             )}
+            {ticket && <a className="console-link" href={`https://leetcode.com/submissions/detail/${ticket.id}/`}>Chart on LeetCode<ExternalLink aria-hidden="true" /></a>}
           </div>
           {tab === 'debug' ? debug : tab === 'custom' ? (
             <div className={`io ${result?.custom?.expected !== undefined ? 'io-3' : 'io-2'}`}>
@@ -204,33 +210,76 @@ export function Console({ result, busy, error, signIn, reveal, revealCost, sampl
             <div className="io io-1"><div><span className="io-label">{errorRest ? 'What to do' : 'Error'}</span><pre className="io-wrap">{errorRest || error}</pre>{signIn && <OpenLeetCode to={signIn} />}</div></div>
           ) : result && !result.compiled ? (
             <div className="io io-1"><div><span className="io-label">Compiler</span><pre>{result.compileOutput}</pre></div></div>
-          ) : result?.lc?.runtime && result.verdict === 'AC' ? <Standing lc={result.lc} /> : t ? (
+          ) : ticket ? <Ticket key={result!.n} title={title} result={result!} before={before} next={next} /> : t ? (
             <TestIo t={t} result={result!} reveal={reveal} samples={samples} canReveal={canReveal && t === failing} revealCost={revealCost} onReveal={onReveal} params={params} />
           ) : null}
         </>
       )}
     </section>
+    {/* Next sits at the console's bottom right, away from Run and Submit (he clicked Next for Run when it stood before Run,
+        2026-12-13). One chalk button on a screen: with a next problem to open, Submit hands the chalk over; a ticket has it on its stub */}
+    {next && !ticket && (
+      <Button variant="primary" icon={ArrowRight} tip={next.title} aria-label={`Next: ${next.title}`} onClick={next.open} data-action="next" className="pr-next">
+        <span className="pr-next-label">Next<span className="pr-next-title">: {next.title}</span></span>
+      </Button>
+    )}
+    </>
   );
 }
 
-/** Where an accepted answer stands among everyone's. Only what LeetCode sends with the verdict is drawn: the gym asks it for
- *  nothing more (its terms forbid scraping, and robots.txt closes /submissions), so the bar chart stays on its own page. */
-function Standing({ lc }: { lc: NonNullable<Result['lc']> }) {
-  const row = (name: string, value?: string, beats?: number) => value && (
-    <div className="stand">
-      <span className="io-label">{name}</span>
-      <b className="num">{value}</b>
-      {beats !== undefined && <>
-        <span className="stand-say">beats <b className="num">{beats}%</b></span>
-        <span className="stand-line" role="img" aria-label={`${name} ${value}, better than ${beats} of 100 answers`}><i style={{ width: `${beats}%` }} /><em style={{ left: `${beats}%` }}>You</em></span>
-      </>}
-    </div>
-  );
+/** How long since he opened the problem, in the largest unit that says it. */
+const span = (s: number) => {
+  const [n, unit] = s < 60 ? [s, 's'] : s < 3600 ? [s / 60, 'min'] : s < 86400 ? [s / 3600, 'h'] : [s / 86400, s < 129600 ? 'day' : 'days'];
+  return `${Math.round(n)} ${unit}`;
+};
+const nth = (n: number) => `${n}${(n % 100 > 10 && n % 100 < 14 ? '' : ['', 'st', 'nd', 'rd'][n % 10]) || 'th'}`;
+
+const played = new WeakSet<Result>(); // the ticket comes in once for a result, not each time he is back on Tests
+
+/** An accepted LeetCode answer, as a ticket (his pick of four looks, 2026-12-19): the problem stamped, LeetCode's runtime and
+ *  memory, his try, and the next problem on the stub, which is the Next button. Only what LeetCode sends with the verdict is
+ *  printed: the gym asks it for nothing more (its terms forbid scraping, and robots.txt closes /submissions). */
+function Ticket({ title, result, before, next }: { title: string; result: Result; before: string[]; next: Props['next'] }) {
+  const [fresh] = useState(() => !played.has(result));
+  useEffect(() => void played.add(result), [result]);
+  const lc = result.lc!;
+  const solved = before.filter((v) => v === 'AC').length;
+  const fact = (value: string | undefined, small: React.ReactNode) => value && <div className="ticket-fact"><b className="num">{value}</b><span>{small}</span></div>;
+  const beats = (word: string, share?: number) => (share === undefined ? 'no ranking' : <>{word} than <i className="num">{share}%</i></>);
   return (
-    <div className="stands">
-      {row('Runtime', lc.runtime, lc.runtimePercentile)}
-      {row('Memory', lc.memory, lc.memoryPercentile)}
-      <Button size="sm" icon={ExternalLink} onClick={() => void api('POST', 'open-external', { url: `https://leetcode.com/submissions/detail/${lc.id}/` }).catch((e) => toast({ tone: 'error', message: e.message }))}>Chart on LeetCode</Button>
+    <div className="ticket-at">
+      <div className={`ticket ${fresh ? 'is-new' : ''} ${next === undefined ? 'is-last' : ''}`}>
+        <div className="ticket-body">
+          <h3 className={`ticket-title ${title.length > 48 ? 'is-long' : ''}`}>{title}</h3>
+          <div className="ticket-stamp" aria-hidden="true">
+            <svg viewBox="0 0 210 74">
+              {/* worn ink: the edges wander and flecks of paper show through */}
+              <filter id="ticket-ink" x="-5%" y="-10%" width="110%" height="120%">
+                <feTurbulence type="fractalNoise" baseFrequency=".055 .5" numOctaves="3" seed="11" result="noise" />
+                <feColorMatrix in="noise" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -6 4.3" result="flecks" />
+                <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.4" result="edge" />
+                <feComposite in="edge" in2="flecks" operator="in" />
+              </filter>
+              <g filter="url(#ticket-ink)">
+                <rect x="5" y="5" width="200" height="64" rx="9" strokeWidth="5" />
+                <rect x="13" y="13" width="184" height="48" rx="4" strokeWidth="1.6" />
+                <text x="105" y="47" textAnchor="middle">ACCEPTED</text>
+              </g>
+            </svg>
+          </div>
+          <div className="ticket-facts">
+            {fact(lc.runtime, beats('faster', lc.runtimePercentile))}
+            {fact(lc.memory, beats('lighter', lc.memoryPercentile))}
+            {solved ? fact(nth(solved + 1), 'time solved') : fact(span(result.took ?? 0), before.length ? `${nth(before.length + 1)} try` : 'first try')}
+          </div>
+          <i className="ticket-code" aria-hidden="true" />
+        </div>
+        {next ? (
+          <button type="button" className="ticket-stub" data-action="next" data-tip={next.title} aria-label={`Next: ${next.title}`} onClick={next.open}>
+            <small>Next</small><b>{next.title}</b><em><ArrowRight aria-hidden="true" /></em>
+          </button>
+        ) : next === null && <span className="ticket-stub" aria-hidden="true" />}
+      </div>
     </div>
   );
 }

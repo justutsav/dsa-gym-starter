@@ -1,0 +1,23 @@
+/* Weekly: this week's revision set as rows, earlier weeks folded below. Its colour is --weekly, here and on the rail only. */
+.view-weekly { display: flex; flex-direction: column; gap: 12px; }
+.wk-now { padding: 12px 16px 8px; }
+.wk-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding-bottom: 10px; }
+.wk-bar { display: inline-flex; gap: 2px; }
+.wk-bar i { width: 28px; height: 6px; border-radius: var(--r-bar); background: var(--line-strong); }
+.wk-bar i.on { background: var(--weekly); }
+.wk-switch { margin-left: auto; }
+.wk-list { margin: 0 -8px; padding: 0; list-style: none; } /* a row's own 8px: its words start under the heading */
+.wk-row { display: grid; grid-template-columns: 104px minmax(0, 1fr) 16px; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.wk-row:hover { background: var(--hover); }
+.wk-row[aria-current] { box-shadow: inset 2px 0 0 var(--accent); }
+.wk-what { display: grid; gap: 2px; min-width: 0; }
+.wk-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 22px; } /* a chip's height: rows with and without one are equal */
+.wk-what b { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.wk-what small { color: var(--text-2); font-size: var(--fs-label); }
+.wk-go { width: 16px; height: 16px; color: var(--text-3); }
+.wk-row:hover .wk-go { color: var(--weekly); }
+/* an item the coach is still making: the place it will take */
+.wk-slot { height: 60px; border-top: 1px solid var(--line); background: linear-gradient(var(--line-strong), var(--line-strong)) 124px 50% / 38% 10px no-repeat; }
+.wk-foot { padding: 10px 8px 6px; border-top: 1px solid var(--line); }
+/* the mark of a set's problem elsewhere: Practice's header, the Dashboard's lists */
+.chip-weekly, .chip-weekly .lucide { color: var(--weekly); }

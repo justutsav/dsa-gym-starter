@@ -19,6 +19,7 @@ export interface ChatItem {
   ms?: number; // coach: how long the turn took
   done?: boolean; // coach: the turn has ended
   ask?: boolean; // coach: it is asking him something in a dialog that only the terminal shows
+  unanswered?: boolean; // note: why his message got no answer
 }
 
 /** The first message of the day, sent by the app (server/coach.ts). The chat shows the greeting it gets, not this. */
@@ -28,7 +29,7 @@ export const GREETING = 'Greet me in at most three lines: what I did last time, 
 export const NO_WIDTH = '\u200b';
 
 /** Skills the app's buttons run, by what the chat calls them. */
-const KINDS: Record<string, string> = { 'gym-hint': 'hint', 'gym-review': 'review', 'gym-new': 'new', 'gym-teach': 'teach', 'gym-plan': 'plan', 'gym-visual': 'visual' };
+const KINDS: Record<string, string> = { 'gym-hint': 'hint', 'gym-review': 'review', 'gym-new': 'new', 'gym-teach': 'teach', 'gym-plan': 'plan', 'gym-visual': 'visual', 'gym-weekly': 'weekly' };
 
 /** His message as he wrote it: Claude Code's wrappers taken off. `kind` when the app or a command sent it. */
 export function cleanUser(raw: string): { text: string; kind?: string } {
@@ -39,7 +40,8 @@ export function cleanUser(raw: string): { text: string; kind?: string } {
     return KINDS[cmd[1]] ? { kind: KINDS[cmd[1]], text: args } : { kind: 'command', text: `/${cmd[1]}${args ? ` ${args}` : ''}` };
   }
   // the same request as another agent gets it (shared/agent.ts plainText)
-  const skill = /^Follow \.claude\/skills\/(gym-[a-z]+)\/SKILL\.md\.(?: Arguments: ([\s\S]*))?$/.exec(raw.trim());
+  const skill = /^Follow \.claude\/skills\/(gym-[a-z]+)\/SKILL\.md\.(?: Arguments: ([\s\S]*))?$/.exec(raw.trim())
+    ?? /^\/(gym-[a-z]+)(?:\s+([\s\S]*))?$/.exec(raw.trim()); // and as the day's log has it (shared/chats.ts)
   if (skill && KINDS[skill[1]]) return { kind: KINDS[skill[1]], text: (skill[2] ?? '').trim() };
   const text = raw
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
@@ -53,6 +55,12 @@ export function cleanUser(raw: string): { text: string; kind?: string } {
   return { text };
 }
 
+/** The other way round: a message of the chat as the day's log keeps it. */
+export function asTyped({ text, kind, images }: ChatItem): string {
+  const words = !kind || kind === 'command' ? text : kind === 'greet' ? GREETING : kind === 'setup' ? 'I just installed DSA Gym and finished its setup screen.' : `/gym-${kind} ${text}`.trim();
+  return `${'[image] '.repeat(images ?? 0)}${words}`.trim();
+}
+
 const GYM: Record<string, string> = {
   stats: 'Checked your scores', state: 'Checked what is open', show: 'Looked at a submission', run: 'Ran code', trace: 'Ran code',
   'new-problem': 'Built a problem', 'build-problem': 'Built a problem', 'add-leetcode': 'Added a LeetCode problem',
@@ -61,6 +69,7 @@ const GYM: Record<string, string> = {
   recall: 'Looked at earlier chats', tags: 'Checked the tags', 'add-tag': 'Added a tag',
 };
 const READ: [RegExp, string][] = [
+  [/^\.claude\/skills\//, 'Opened its playbook'],
   [/^workspace\//, 'Read your code'], [/^learnings\.md$/, 'Read your learnings'], [/^notes\//, 'Read your notes'], [/^chats\//, 'Looked at earlier chats'],
   [/^problems\//, 'Looked at the problem'], [/^(advice|visuals)\//, 'Looked at its cards'], [/\.(png|jpe?g|gif|webp)$/i, 'Looked at your image'],
 ];
@@ -323,6 +332,107 @@ export function geminiReader(cwd = '') {
   };
 }
 
+const OPENCODE_TOOLS: Record<string, string> = { shell: 'Bash', read: 'Read', edit: 'Edit', write: 'Write', patch: 'Edit', glob: 'Glob', grep: 'Grep', skill: 'Skill' };
+/** One tool call of OpenCode, as the step the chat shows. */
+export const openCodeStep = (tool: string, input: any, cwd: string): string =>
+  stepLabel(OPENCODE_TOOLS[tool] ?? '', { command: input?.command, file_path: typeof input?.path === 'string' ? path.resolve(cwd, input.path) : undefined }, cwd);
+
+/** Reads the record server/opencode.ts keeps of the coach's conversation on OpenCode (shared/opencode.ts). */
+export function openCodeReader() {
+  const items: ChatItem[] = [];
+  let turn: ChatItem | null = null;
+  let before = ''; // what it said before its last call: the answer of a model that ends on one
+  const close = (ms?: number) => {
+    if (turn) Object.assign(turn, { done: true }, ms ? { ms } : {});
+    turn = null;
+    before = '';
+  };
+  return {
+    items,
+    /** Never throws: a line it does not know is skipped. */
+    line(o: any): void {
+      if (!o || typeof o !== 'object') return;
+      const at = String(o.at ?? '');
+      const id = `oc-${items.length}`;
+      if (o.t === 'you') {
+        close();
+        const { text, kind } = cleanUser(String(o.text ?? ''));
+        items.push({ id, role: 'you', at, text, ...(kind ? { kind } : {}) });
+      } else if (o.t === 'note') {
+        close();
+        items.push({ id, role: 'note', at, text: String(o.text ?? ''), ...(o.unanswered && { unanswered: true }) });
+      } else if (o.t === 'step' || o.t === 'said') {
+        if (!turn) items.push((turn = { id, role: 'coach', at, text: '', steps: [] }));
+        if (o.t === 'said') turn.text = turn.text ? `${turn.text}\n\n${o.text}` : String(o.text);
+        else {
+          before = turn.text || before;
+          turn.text = ''; // said before it: a note to itself
+          if (o.label && turn.steps![turn.steps!.length - 1] !== o.label) turn.steps!.push(String(o.label));
+        }
+      } else if (o.t === 'end') {
+        if (turn && !turn.text) turn.text = before;
+        close(Number(o.ms) || undefined);
+      }
+    },
+  };
+}
+
+const ANTIGRAVITY_TOOLS: Record<string, string> = {
+  run_command: 'Bash', view_file: 'Read', write_to_file: 'Write', replace_file_content: 'Edit', multi_replace_file_content: 'Edit',
+  list_dir: 'Glob', find_by_name: 'Glob', grep_search: 'Grep',
+};
+
+/** Reads an Antigravity CLI conversation (<home>/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl): one
+ *  step a line, written when the step is over, so the lines are not in order and `step_index` is. Call `done()` after a batch of
+ *  lines: it rebuilds `items`. The shapes are those of a real conversation of July 2026 (its file edits were not in it: their
+ *  names come from the program); version 1.6.1 still names them all, and no conversation of that version has been read.
+ *  `cwd`: the folder it runs in. */
+export function antigravityReader(cwd = '') {
+  const items: ChatItem[] = [];
+  const steps: any[] = [];
+  let busy = false;
+  return {
+    items,
+    busy: () => busy,
+    line(o: any): void {
+      if (o && typeof o === 'object' && Number.isInteger(o.step_index)) steps.push(o);
+    },
+    done(): void {
+      items.length = 0;
+      busy = false;
+      let turn: ChatItem | null = null;
+      for (const s of steps.sort((a, b) => a.step_index - b.step_index)) {
+        const at = String(s.created_at ?? '');
+        const content = typeof s.content === 'string' ? s.content : '';
+        if (s.type === 'USER_INPUT') {
+          const { text, kind } = cleanUser(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(content)?.[1] ?? content);
+          if (!text && !kind) continue;
+          if (turn) turn.done = true;
+          turn = null;
+          busy = true;
+          items.push({ id: `you-${s.step_index}`, role: 'you', at, text, ...(kind ? { kind } : {}) });
+        } else if (s.type === 'CHECKPOINT') {
+          items.push({ id: `note-${s.step_index}`, role: 'note', at, text: 'The coach summarised the chat above to make room.' });
+        } else if (s.type === 'ASK_QUESTION') {
+          if (turn) delete turn.ask; // he has answered it
+        } else if (s.type === 'PLANNER_RESPONSE') {
+          if (!turn) items.push((turn = { id: `coach-${s.step_index}`, role: 'coach', at, text: '', steps: [] }));
+          const calls: any[] = Array.isArray(s.tool_calls) ? s.tool_calls : [];
+          for (const c of calls) {
+            const file = c?.args?.AbsolutePath ?? c?.args?.TargetFile;
+            const label = stepLabel(ANTIGRAVITY_TOOLS[String(c?.name)] ?? '', { command: c?.args?.CommandLine, file_path: typeof file === 'string' ? path.resolve(cwd, file) : undefined }, cwd);
+            if (turn.steps![turn.steps!.length - 1] !== label) turn.steps!.push(label);
+            if (c?.name === 'ask_question') turn.ask = true;
+          }
+          busy = calls.length > 0;
+          turn.text = busy ? '' : content.trim(); // said before a tool call: a note to itself
+          turn.done = !busy;
+        }
+      }
+    },
+  };
+}
+
 /** A reader of one agent's conversation file. */
 export type Reader = { items: ChatItem[]; line(o: any): void; busy?(): boolean; done?(): void };
-export const READERS: Partial<Record<string, (cwd?: string) => Reader>> = { claude: claudeReader, codex: codexReader, gemini: geminiReader };
+export const READERS: Partial<Record<string, (cwd?: string) => Reader>> = { claude: claudeReader, codex: codexReader, gemini: geminiReader, opencode: openCodeReader, antigravity: antigravityReader };

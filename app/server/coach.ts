@@ -7,8 +7,9 @@ import type { WebSocket } from 'ws';
 import type { IPty } from 'node-pty';
 import { agentLaunch, plainText } from '../shared/agent';
 import { chatSessionStart, takesImages } from './chat';
-import { openRouterEnv, readOpenRouterKey } from '../shared/openrouter';
-import { weekText, weeksToSummarize, writeWeek } from '../shared/chats';
+import { claudeKeyArgs, hasClaudeKey, keyHint, openRouterEnv, readOpenRouterKey } from '../shared/openrouter';
+import { chatMark, markChat, weekText, weeksToSummarize, writeWeek } from '../shared/chats';
+import { newRecord, recordFromToday, recordSession } from '../shared/opencode';
 import { GREETING } from '../shared/transcript';
 import { APP_DIR, GYM_DIR, P, isoLocal, loadCoachState, loadConfig, localDay, readJson, saveCoachState, writeJson } from '../shared/store';
 import type { CoachApi } from './index';
@@ -42,8 +43,8 @@ export function coachEnv(): Record<string, string> {
   const config = loadConfig();
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
-  // An API key in the environment would replace the subscription login and bill it.
-  if (!config.useApiKeyFromEnv) {
+  // An API key in the environment would replace the subscription login and bill it, or win over the key he saved.
+  if (!config.useApiKeyFromEnv || hasClaudeKey()) {
     delete env.ANTHROPIC_API_KEY;
     delete env.ANTHROPIC_AUTH_TOKEN;
   }
@@ -51,10 +52,10 @@ export function coachEnv(): Record<string, string> {
   // A saved OpenRouter key sends Claude Code (coach, tabs, week summaries) and Codex to OpenRouter, billed to that key.
   const orKey = readOpenRouterKey();
   if (orKey) Object.assign(env, openRouterEnv(orKey, config.openrouterModel));
-  // ~/.local/bin: where graphify lives; the app grid's PATH may not have it. macOS: an app opened from Finder does not
-  // get Homebrew's folders either (an agent installed with brew lives there).
+  // ~/.local/bin: where graphify lives; ~/.opencode/bin: where OpenCode's installer puts it. The app grid's PATH may not have them.
+  // macOS: an app opened from Finder does not get Homebrew's folders either (an agent installed with brew lives there).
   const brew = process.platform === 'darwin' ? ['/opt/homebrew/bin', '/usr/local/bin'] : [];
-  env.PATH = [path.join(GYM_DIR, 'bin'), path.dirname(process.execPath), env.PATH || '/usr/local/bin:/usr/bin:/bin', path.join(os.homedir(), '.local', 'bin'), ...brew].join(':');
+  env.PATH = [path.join(GYM_DIR, 'bin'), path.dirname(process.execPath), env.PATH || '/usr/local/bin:/usr/bin:/bin', path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.opencode', 'bin'), ...brew].join(':');
   env.TERM = 'xterm-256color';
   env.COLORTERM = 'truecolor';
   env.GYM_DIR = GYM_DIR;
@@ -92,6 +93,30 @@ export function chatFromToday(dir: string = chatDir(), today: string = localDay(
   }
 }
 
+/** The conversation to go on with: the one on screen, else the newest. */
+function lastChat(): string | null {
+  const dir = chatDir();
+  try {
+    const shown = loadCoachState().transcript;
+    if (shown && path.dirname(shown) === dir && fs.existsSync(shown)) return shown;
+    const all = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(dir, f));
+    return all.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Was Claude Code's conversation written to since the chat on show began? An older one is not that chat: its messages stand above it
+ *  already, or he has put it away with Restart. Its program can still write a last line as it ends, hence the 5 s. */
+const ofThisChat = (file: string | null) => !file || fs.statSync(file).mtimeMs > (chatMark()?.at ?? -Infinity) + 5000;
+
+/** Has the agent a conversation of today that it can go on with itself? The others start a new one each time, and the chat view
+ *  shows what the day's log has above it (markChat). */
+export function goesOn(): boolean {
+  const { agent, rememberChats } = loadConfig();
+  return rememberChats && (agent === 'claude' ? chatFromToday() && ofThisChat(lastChat()) : agent === 'opencode' && recordFromToday());
+}
+
 /** A message left for the coach in data/first-message.txt: its next start opens a new conversation with it, once. */
 function leftMessage(): string {
   const file = P.data('first-message.txt');
@@ -104,6 +129,7 @@ function leftMessage(): string {
   }
 }
 
+const ACCOUNT_MS = 2500; // how long a chat that goes on may take to show whose it is
 const WEEK_NOTES = `You are given one week of chat logs between a student, who is learning data structures and algorithms in C++, and his coach. Each "## <date> HH:MM <id>" heading starts one exchange: the lines that begin with ">" are the student's message, the text after them is the coach's final answer. The id is the problem that was open in the app at that moment; he often asks about a problem from another site while it is open, so name an exchange by what it is about, and give the id only when the exchange is about that problem. "[image]" marks an image that was not stored.
 
 Write the notes the coach will read in a later conversation to remember this week. Rules:
@@ -126,7 +152,7 @@ export async function summarizeWeeks(): Promise<void> {
   try {
     const config = loadConfig();
     if (config.agent !== 'claude') return; // a headless Claude call: the other agents have no equivalent here
-    const args = ['-p', '--model', 'sonnet', '--no-session-persistence', '--tools', '', '--setting-sources', 'project,local', '--strict-mcp-config', '--no-chrome', '--system-prompt', WEEK_NOTES, '--output-format', 'json'];
+    const args = ['-p', '--model', 'sonnet', '--no-session-persistence', '--tools', '', '--setting-sources', 'project,local', '--strict-mcp-config', '--no-chrome', '--system-prompt', WEEK_NOTES, '--output-format', 'json', ...claudeKeyArgs()];
     for (const week of weeksToSummarize()) {
       const text = await new Promise<string>((resolve) => {
         const child = execFile(config.paths.claude || config.coachCommand, args, { cwd: os.tmpdir(), env: coachEnv(), timeout: 240000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
@@ -150,6 +176,16 @@ export async function summarizeWeeks(): Promise<void> {
   }
 }
 
+// What the terminal sends by itself: the mouse, focus, its answers to the agent's questions (attributes, cursor, size,
+// keys, modes, colours). PageUp and PageDown scroll the conversation.
+const NOT_HIS = /\x1b\[(?:<[\d;]*[Mm]|[IO]|[?>\d;]+[cnRt]|\?\d+u|\?[\d;]+\$y|[56]~)|\x1b[\]P][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+/** The last two characters he pressed in the coach's terminal, after these keys (`last` before them). */
+export const pressed = (last: string, keys: string) => (last + keys.replace(NOT_HIS, '')).slice(-2);
+/** May a message of his stand unsent in the prompt? Only Enter and Ctrl+C surely empty it: Alt+Enter and a backslash before
+ *  Enter are new lines, a paste ends in its own mark, an arrow brings back an old message.
+ *  shortcut: an Enter that picks a file after "@" reads as sent, look at the agent's screen if that ever joins two messages. */
+export const unsent = (last: string) => last !== '' && !/(?:^|[^\x1b\\])\r$|\x03$/.test(last);
+
 export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
   const pty = nodePty(); // throws if the native module is missing
   let term: IPty | null = null;
@@ -160,9 +196,12 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
   let busy = false;
   let sending = false;
   let typing = false; // a request's text is in the prompt and its Enter is still to come
+  let last = ''; // what he last pressed in the terminal since its prompt was surely empty (unsent)
   let busySince = 0;
   let command = '';
-  let claude = true; // the dock runs Claude Code: its hooks say when it is ready and busy (the others have none)
+  let agent = ''; // since this server started: the one that runs, or ran until this start
+  let claude = true; // the dock runs Claude Code
+  let hooked = true; // the gym's hooks say when it is ready and busy: Claude Code, and OpenCode through server/opencode.ts
   let started = false; // the first start has happened (it waits for the pane's size)
   const pending = new Map<string, { text: string; files: string[] }>(); // at most one request per kind; each chat message is its own kind, so they queue in order
   const setBusy = (b: boolean) => {
@@ -178,12 +217,23 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
   const QUESTION = /Trust this folder\?|Sign in with ChatGPT|Trust folder \(|Don.t trust|How would you like to authenticate|Waiting for authentication|Update available|Do you trust the contents|Select login method|authorization code|Choose your color scheme/;
   let opening = false; // no turn yet since this start: later, the same words can be part of an answer
   let screen = ''; // what it has printed since it last cleared its screen, as plain words
-  const held = () => opening && QUESTION.test(screen);
+  // Claude Code: a chat begun on his plan goes on with an API key (or the other way round) only once he says so in its
+  // terminal, as the copy shares the chat's history with that account (2.1.353, seen 2026-12-20). What is typed at that menu picks "Exit".
+  const OTHER_ACCOUNT = /belongs to another account/;
+  let session: string | undefined; // the chat the hooks named since this start: the copy has another name
+  const held = (): false | 'account' | 'setup' => opening && (claude ? OTHER_ACCOUNT.test(screen) && 'account' : QUESTION.test(screen) && 'setup');
   let wasHeld = false;
+  let settled = 0;
   let looking = false;
   let pastes = false; // the agent has switched bracketed paste on
 
-  const status = () => ({ available: true, running: !!term || !started, ready: ready && !held(), asks: held(), busy: busy || sending, pending: [...new Set([...pending.keys()].map((k) => (k.startsWith('chat-') ? 'message' : k)))] }); // waiting for the pane's size counts as starting
+  /** With a saved key this agent can run on: what the dock's model button shows. */
+  const keyed = () => {
+    const c = loadConfig();
+    const { set, claude, on } = keyHint();
+    return set && (c.agent === 'claude' || (c.agent === 'codex' && !claude)) ? { on, claude, model: c.openrouterModel, effort: c.coachEffort } : undefined;
+  };
+  const status = () => ({ available: true, keyed: keyed(), running: !!term || !started, ready: ready && !held(), asks: held(), busy: busy || sending, draft: unsent(last), pending: [...new Set([...pending.keys()].map((k) => (k.startsWith('chat-') ? 'message' : k)))] }); // waiting for the pane's size counts as starting
   const announce = () => opts.broadcast({ t: 'coach', ...status() });
   const output = (d: string) => {
     replay = (replay + d).slice(-REPLAY_MAX);
@@ -200,14 +250,15 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
     looking = true;
     setTimeout(() => { // a redraw comes in pieces: look when it is whole
       looking = false;
-      if (held() === wasHeld) return;
+      if (!!held() === wasHeld) return;
       wasHeld = !wasHeld;
       announce();
       if (!wasHeld) setTimeout(flush, 1000).unref(); // the question is answered: what waited can go
     }, 200).unref();
   };
 
-  function start(resume: boolean, greet = !resume, said = '') {
+  /** `keep`: his chat of today goes on, also when the agent itself begins a new conversation (another agent, the app started again). */
+  function start(resume: boolean, greet = !resume, said = '', keep = resume) {
     const config = loadConfig();
     let launch;
     try {
@@ -220,10 +271,24 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
     }
     command = launch.command;
     claude = launch.claude;
-    const args = launch.args;
+    const own = config.agent === 'opencode'; // answered through server/opencode.ts
+    hooked = claude || own;
+    const chat = claude && resume ? lastChat() : null;
+    const same = resume && (claude || (own && !!recordSession()));
+    if (own && !same) newRecord();
+    if (!same) markChat(config.agent, keep, agent);
+    else if (!ofThisChat(chat)) markChat(config.agent, false); // Resume brings back an older one: it stands alone
+    agent = config.agent;
+    let args = launch.args;
+    const onKey = claude && hasClaudeKey(); // answered through server/printer.ts
+    let greeting = '';
     // --model and --continue are Claude Code's flags
     if (claude && config.model) args.push('--model', config.model);
-    if (claude && resume) args.push('--continue');
+    if (claude && resume && !onKey) {
+      // `--continue` passes over a conversation `claude -p` began (on the key): that one is named
+      const printed = !!chat && fs.readFileSync(chat).includes('"entrypoint":"sdk-cli"');
+      args.push(...(printed ? ['--resume', path.basename(chat, '.jsonl')] : ['--continue']));
+    }
     if (said || (greet && config.greetOnLaunch)) {
       // greet on the first launch of the day only; a message left for the coach takes the greeting's place
       const app = readJson<{ lastGreetDay?: string }>(P.data('app.json'), {});
@@ -231,17 +296,20 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
       if (said || app.lastGreetDay !== today) {
         writeJson(P.data('app.json'), { ...app, lastGreetDay: today });
         if (config.agent === 'antigravity') args.push('--prompt-interactive'); // its flag for a first message that keeps the session open
-        args.push(said || GREETING);
+        if (onKey || own) greeting = said || GREETING;
+        else args.push(said || GREETING);
       }
     }
     replay = '';
     screen = '';
-    opening = !claude;
+    opening = !hooked || (claude && resume && !onKey);
+    session = undefined;
     pastes = false;
     wasHeld = false;
     ready = false;
     busy = false;
     sending = false;
+    last = '';
     spawnedAt = isoLocal();
     chatSessionStart();
     if (!resume) {
@@ -255,7 +323,11 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
     }
     opts.broadcast({ t: 'term-reset' });
     try {
-      term = pty.spawn(command, args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: GYM_DIR, env: coachEnv() });
+      const run = onKey || own ? process.execPath : command;
+      if (onKey) args = [path.join(__dirname, 'printer.js'), chat ?? '', command, ...args];
+      if (own) args = [path.join(__dirname, 'opencode.js'), command];
+      if (greeting) pending.set('greet', { text: greeting, files: [] });
+      term = pty.spawn(run, args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: GYM_DIR, env: coachEnv() });
     } catch (e: any) {
       term = null;
       output(`\r\nCould not start the coach command "${command}": ${e.message}\r\n`);
@@ -264,7 +336,7 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
     }
     const mine = term;
     // ponytail: no hook tells these agents they are ready, so a wait stands in (a question they open on holds it longer).
-    if (!claude) {
+    if (!hooked) {
       setTimeout(() => {
         if (term !== mine) return;
         ready = true;
@@ -286,8 +358,8 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
 
   /** Type a message into Claude Code: text first, a pause, then a lone carriage return. */
   function flush() {
-    // Claude Code takes a request when its turn has ended; the others line up what is typed while they work
-    if (!term || !ready || held() || (busy && claude) || sending || !pending.size) return;
+    // with hooks a request waits until the turn has ended; the others line up what is typed while they work
+    if (!term || !ready || held() || (opening && Date.now() < settled) || (busy && hooked) || sending || !pending.size) return;
     const [kind, { text, files }] = pending.entries().next().value as [string, { text: string; files: string[] }];
     pending.delete(kind);
     sending = true;
@@ -301,10 +373,11 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
       if (term !== target) return void (typing = false);
       // Codex takes fast typing for a paste and the Enter after it for a new line, so a long message waited in its prompt
       // and the next one was joined to it (measured on 0.162.1): it gets a paste with a clear end. Claude Code is typed
-      // to, as it marks what is pasted.
-      target.write(claude ? text : pastes ? `\x1b[200~${plainText(text)}\x1b[201~` : plainText(text));
+      // to, as it marks what is pasted, and so is our own program for OpenCode, which reads the same way.
+      target.write(hooked ? text : pastes ? `\x1b[200~${plainText(text)}\x1b[201~` : plainText(text));
       setTimeout(() => {
         if (term === target) target.write('\r');
+        last = '';
         typing = false;
         // The UserPromptSubmit hook marks the coach busy. If it never fires, do not stay stuck.
         setTimeout(() => {
@@ -357,7 +430,7 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
     started = true;
     clearTimeout(waiting);
     const said = leftMessage();
-    start(!said && loadConfig().rememberChats && chatFromToday(), true, said);
+    start(!said && goesOn(), true, said, !said && loadConfig().rememberChats);
     void summarizeWeeks();
   };
   const waiting = setTimeout(first, Number(process.env.GYM_COACH_WAIT_MS ?? 20000)); // a cold launch can take seconds to load the window
@@ -372,7 +445,10 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
     onClientMessage(ws, msg) {
       if (!msg || typeof msg !== 'object') return;
       if (msg.t === 'attach') this.attach(ws); // the pane asks once it is listening, so no replay is lost
-      if (msg.t === 'input' && typeof msg.d === 'string' && term) term.write(msg.d);
+      if (msg.t === 'input' && typeof msg.d === 'string' && term) {
+        last = pressed(last, msg.d);
+        term.write(msg.d);
+      }
       if (msg.t === 'resize' && Number.isInteger(msg.cols) && Number.isInteger(msg.rows) && msg.cols > 1 && msg.rows > 1) {
         size = { cols: Math.min(msg.cols, 500), rows: Math.min(msg.rows, 300) };
         if (!started) return first(); // the pane's size is known: start the coach at it
@@ -397,9 +473,9 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
       for (const ms of [700, 2000]) setTimeout(() => askIdle(true), ms).unref();
       // the others cannot be asked, and Gemini CLI's file does not say it: take it as stopped. If it is not, the next line
       // of its file says so (agentBusy).
-      if (!claude) setTimeout(() => { if (busy) { setBusy(false); announce(); } }, 700).unref();
+      if (!hooked) setTimeout(() => { if (busy) { setBusy(false); announce(); } }, 700).unref();
     },
-    restart(resume) {
+    restart(resume, keep = resume) {
       started = true;
       clearTimeout(waiting);
       const old = term;
@@ -410,10 +486,10 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
       } catch {
         /* already gone */
       }
-      start(resume);
+      start(resume, !resume, '', keep);
     },
     agentBusy(b) {
-      if (claude || !term) return;
+      if (hooked || !term) return;
       if (b) opening = false;
       if (b === busy) return;
       setBusy(b);
@@ -428,6 +504,12 @@ export function startCoach(opts: { broadcast(msg: object): void }): CoachApi {
         return;
       }
       if (!s.ts || s.ts < spawnedAt) return; // from before this pty started
+      if (claude && (s.busy || (session && s.transcript !== session))) opening = false; // a turn began, or the copy is open
+      session = s.transcript;
+      if (!ready && claude && opening) { // the question may come just after the hook
+        settled = Date.now() + ACCOUNT_MS;
+        setTimeout(flush, ACCOUNT_MS + 20).unref();
+      }
       ready = true;
       setBusy(s.busy);
       announce();

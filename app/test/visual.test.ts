@@ -306,10 +306,14 @@ test('visual: the opening of a topic is short lines only, each screen with its o
     return out;
   };
   ok(opening);
-  fails(but('The undo: forget it', `The undo: ${'forget it and '.repeat(8)}`), /watch, line 1 is \d+ characters: at most 84, one short line/);
-  fails(but('Sudoku: fill', 'Sudoku, fill'), /cases, line 1 has no bold words/);
+  fails(but('The undo: Forget to', `The undo: ${'forget it and '.repeat(9)}`), /watch, line 1 is \d+ characters: at most 110, one short line/);
+  fails(but('Sudoku: Write', 'Sudoku, write'), /cases, line 1 has no bold words/);
   fails(but('1848: A chess', 'In the year 1848: A chess'), /from, line 1: the part before ": " is 16 characters: at most 10/);
   fails(but(/use = \[.*\]/, 'use = ["You need all of them"]'), /use has 1 line: from 2 to 4/);
-  fails(but(', with: "57,310 letters: a word stops at its first bb (both computed)"', ', with: ""'), /why, line 2 (has no bold words|is empty)/);
-  fails(but('Try a choice, go deeper', `${'Try a choice, go deeper, '.repeat(4)}`), /what is \d+ characters: at most 80/);
+  fails(but(/, with: "57,310[^"]*"/, ', with: ""'), /why, line 2 (has no bold words|is empty)/);
+  fails(but('Make a choice and go on.', 'Make a choice and go on. '.repeat(4)), /what is \d+ characters: at most 100/);
+  const bare = but(/puzzle: "[^"]*", /, '');
+  assert.deepEqual(checkVisual(bare), [], 'an opening written before the puzzle still draws');
+  assert.match(checkVisualFile('```visual\n' + bare + '\n```\n').problems.join('\n'), /why has no puzzle/);
+  fails(but(/puzzle: "[^"]*"/, `puzzle: "${'x'.repeat(171)}"`), /why, puzzle is 171 characters: at most 170/);
 });

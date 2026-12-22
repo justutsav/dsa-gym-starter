@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react';
 
 export const SHORTCUTS = {
-  views: ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4', 'Alt+5', 'Alt+6'], // Ctrl+1..9 pick dock tabs, as in a browser (his ask, 2026-12-14)
+  views: ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4', 'Alt+5', 'Alt+6', 'Alt+7', 'Alt+8'], // Ctrl+1..9 pick dock tabs, as in a browser (his ask, 2026-12-14)
   dock: 'Ctrl+J', hint: 'Ctrl+H', newProblem: 'Ctrl+N', settings: 'Ctrl+,',
   tabs: 'Ctrl+Tab', tabsBack: 'Ctrl+Shift+Tab', newTab: 'Ctrl+T', closeTab: 'Ctrl+W', tabN: 'Ctrl+1..8', tabLast: 'Ctrl+9', tabMove: 'Ctrl+Shift+PgUp / PgDn', // handled in CoachDock, which knows the tabs
   dockGrow: 'Alt+Left', dockShut: 'Alt+Right', dockNormal: 'Alt+Down', // as in HQ's Claude panel; grow and shut swap while the dock is on the left
@@ -24,8 +24,8 @@ export function useShortcuts(on: { view(index: number): void; toggleDock(): void
         if (!e.repeat) latest.current.side(e.key === 'ArrowLeft' ? 'left' : 'right');
         return;
       }
-      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^Digit[1-6]$/.test(e.code)) {
-        // Alt+1..6 switch views; e.code, since Alt may change e.key on some layouts
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^Digit[1-8]$/.test(e.code)) {
+        // Alt+1..8 switch views; e.code, since Alt may change e.key on some layouts
         e.preventDefault();
         e.stopPropagation();
         if (!e.repeat) latest.current.view(Number(e.code.slice(5)) - 1);

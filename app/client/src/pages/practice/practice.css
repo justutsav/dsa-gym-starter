@@ -115,6 +115,8 @@
 .editor-bar > .lucide { color: var(--text-3); }
 .saved { display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); font-size: var(--fs-label); }
 .saved.is-error { color: var(--wa); }
+.editor-given { display: flex; align-items: center; gap: 8px; flex: none; margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--well); color: var(--text-2); font-size: var(--fs-body); }
+.editor-given .lucide { flex: none; color: var(--text-3); }
 .editor-wrap { flex: 1; min-height: 0; position: relative; background: var(--code-bg); border-radius: 0 0 var(--r-panel) var(--r-panel); overflow: hidden; }
 .editor-host { position: absolute; inset: 0; }
 
@@ -163,7 +165,7 @@
 /* Next names its problem where the bar has room; narrower, the name is in its tooltip, and the keycaps go earlier to make room for the button */
 .pr-next-label { display: inline-flex; align-items: baseline; }
 .pr-next-title { display: none; }
-@container work (min-width: 800px) { .pr-next-title { display: block; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; } }
+@container work (min-width: 800px) { .pr-next-title { display: block; max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; } }
 @container work (max-width: 640px) { .editor-bar .kbd { display: none; } }
 @container work (max-width: 540px) { .console-tools { flex-wrap: wrap; gap: 4px; } .tchips { display: contents; } }
 /* both side panels at their widest: Debug and "Saved" keep their icon and tooltip (the words stay for screen readers); a failed save keeps its words, in Debug's place */
@@ -210,15 +212,88 @@
 .debug-name { color: var(--tk-kw); }
 .debug-eval { display: block; width: calc(100% - 12px); margin: 4px 6px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-cell); background: var(--surface); color: var(--text); font: var(--fs-code) var(--mono); }
 .debug-eval:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
-/* an accepted LeetCode answer among everyone's: the share it beats, and "You" where it stands */
-.stands { display: grid; padding: 0 10px 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; justify-items: start; }
-.stand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; width: 100%; padding: 4px 14px 14px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--code-bg); }
-.stand .io-label { flex: 1 0 100%; padding: 4px 0 0; }
-.stand > b { font-size: var(--fs-object); font-weight: 600; }
-.stand-say { color: var(--text-2); }
-.stand-line { position: relative; flex: 1 0 100%; height: 6px; margin: 26px 0 4px; border-radius: var(--r-bar); background: var(--heat-0); box-shadow: inset 0 0 0 1px var(--line); }
-.stand-line i { position: absolute; inset: 0 auto 0 0; border-radius: var(--r-bar); background: var(--heat-3); }
-.stand-line em { position: absolute; bottom: 10px; padding: 1px 6px; border-radius: var(--r-chip); background: var(--accent); color: var(--on-accent); font-size: var(--fs-meta); font-style: normal; font-weight: 600; transform: translateX(-50%); }
-.stand-line em::after { content: ''; position: absolute; top: 100%; left: 50%; border: 4px solid transparent; border-top-color: var(--accent); border-bottom: 0; transform: translateX(-50%); }
+.console-link { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; padding-right: 2px; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px; white-space: nowrap; }
+.console-link:hover { color: var(--text); }
+.console-link .lucide { width: 13px; height: 13px; }
+/* an accepted LeetCode answer is a ticket: paper with bitten edges, a stamp, and the next problem on a stub that tears when he
+   points at it. Its box is a size container, since the console is as tall and wide as he drags it. The ticket takes the height
+   there is, in steps of one bite (19px): without the bar code, then with the arrow beside "Next", then as a strip. In a narrow
+   and tall console (beside the editor) it stands upright, the stub below. The intrinsic height is the whole ticket's: change
+   both. The room on its right is what the stub needs to tear. */
+.ticket-at { container-type: size; contain-intrinsic-height: 247px; padding: 4px 14px 14px 10px; overflow: hidden auto; }
+.ticket { display: flex; max-width: 820px; height: clamp(76px, round(down, 100cqh, 19px), 247px); margin: 0 auto; color: var(--on-accent); }
+.ticket-body, .ticket-stub { --bite: transparent 96%, #000; --nick: circle 11px; background: var(--paper); mask-composite: intersect; mask-repeat: repeat-y, no-repeat, no-repeat; mask-size: 100% 19px, auto, auto; }
+.ticket-body { display: grid; flex: 1; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr) auto; column-gap: 16px; min-width: 0; padding: 18px 18px 20px 26px; border-right: 3px dotted var(--surface);
+  mask-image: radial-gradient(circle 5px at 0 50%, var(--bite)), radial-gradient(var(--nick) at 100% 0, var(--bite)), radial-gradient(var(--nick) at 100% 100%, var(--bite)); }
+.ticket.is-last .ticket-body { padding-right: 26px; border: 0; mask-image: radial-gradient(circle 5px at 0 50%, var(--bite)), radial-gradient(circle 5px at 100% 50%, var(--bite)); mask-repeat: repeat-y; mask-size: 100% 19px; }
+.ticket-title { display: -webkit-box; overflow: hidden; align-self: start; margin: 4px 0 0; font-size: var(--fs-figure); font-weight: 750; line-height: 28px; letter-spacing: -.02em; text-wrap: balance; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ticket-title.is-long { font-size: var(--fs-object); line-height: 22px; letter-spacing: -.01em; -webkit-line-clamp: 3; }
+.ticket-stamp { display: grid; grid-area: 1 / 2 / 3 / 3; align-self: start; place-items: center; width: clamp(124px, 42.3cqw - 113px, 217px); aspect-ratio: 217 / 99; }
+.ticket-stamp svg { width: 97%; fill: none; stroke: var(--paper-ac); transform: rotate(-7deg); }
+.ticket-stamp text { fill: var(--paper-ac); stroke: none; font: 800 28px var(--font); letter-spacing: .05em; }
+.ticket-facts { display: flex; grid-area: 3 / 1 / 4 / 3; gap: 12px; justify-content: space-between; max-width: 430px; }
+.ticket-fact { display: grid; color: var(--paper-ink-2); line-height: 18px; white-space: nowrap; }
+.ticket-fact b { color: var(--on-accent); font-size: var(--fs-ticket); font-weight: 750; line-height: 36px; letter-spacing: -.025em; }
+.ticket-fact i { color: var(--on-accent); font-style: normal; font-weight: 700; }
+.ticket-code { grid-area: 4 / 1 / 5 / 3; height: 26px; margin-top: 20px; opacity: .92;
+  background: repeating-linear-gradient(90deg, var(--on-accent) 0 1px, transparent 1px 3px, var(--on-accent) 3px 5px, transparent 5px 6px, var(--on-accent) 6px 7px, transparent 7px 11px), repeating-linear-gradient(90deg, var(--on-accent) 0 2px, transparent 2px 9px, var(--on-accent) 9px 10px, transparent 10px 17px, var(--on-accent) 17px 19px, transparent 19px 29px); }
+.ticket-stub { display: grid; flex: none; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); width: clamp(120px, 21.5cqw, 168px); padding: 22px 14px 20px 18px; border: 0; color: inherit; font: inherit; text-align: left;
+  mask-image: radial-gradient(circle 5px at 100% 50%, var(--bite)), radial-gradient(var(--nick) at 0 0, var(--bite)), radial-gradient(var(--nick) at 0 100%, var(--bite)); transform-origin: 0 100%; transition: transform var(--t-med) var(--ease); }
+.ticket-stub small { color: var(--paper-ink-2); font-size: var(--fs-body); font-weight: 500; line-height: 20px; }
+.ticket-stub b { display: -webkit-box; overflow: hidden; align-self: start; margin-top: 4px; font-size: var(--fs-object); font-weight: 750; line-height: 22px; letter-spacing: -.01em; overflow-wrap: break-word; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
+.ticket-stub em { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--on-accent); color: var(--paper); }
+button.ticket-stub:hover { transform: translateX(4px) rotate(2deg); }
+button.ticket-stub:active { transform: translateX(5px) rotate(2deg); }
+button.ticket-stub:focus-visible { outline: 2px solid var(--on-accent); outline-offset: -10px; }
+.ticket.is-new { animation: ticket-in calc(2 * var(--t-med)) var(--ease); }
+.ticket.is-new .ticket-stamp svg { animation: ticket-stamp var(--t-med) calc(1.6 * var(--t-med)) var(--ease) backwards; }
+@keyframes ticket-in { from { opacity: 0; transform: translateX(-48px) rotate(-2deg); } }
+@keyframes ticket-stamp { from { opacity: 0; transform: rotate(5deg) scale(2); } }
+@container (max-width: 639px) {
+  .ticket-title { font-size: var(--fs-object); line-height: 22px; letter-spacing: -.01em; }
+  .ticket-fact b { font-size: var(--fs-figure); line-height: 28px; }
+  .ticket-stub b { font-size: var(--fs-title); line-height: 19px; }
+}
+@container (max-width: 519px) { .ticket-stamp { display: none; } .ticket-fact { font-size: var(--fs-label); } }
+@container (max-width: 479px) { .ticket-fact:nth-child(3) { display: none; } }
+@container (max-height: 246px) { .ticket-code { display: none; } .ticket-stub { padding-block: 18px 16px; } .ticket-stub b { -webkit-line-clamp: 4; } }
+@container (max-height: 189px) {
+  .ticket-title.is-long { -webkit-line-clamp: 2; }
+  .ticket-stamp { width: 124px; }
+  .ticket-stub { grid-template: auto auto / minmax(0, 1fr) auto; align-content: start; padding-block: 14px; }
+  .ticket-stub small { align-self: center; }
+  .ticket-stub b { grid-area: 2 / 1 / 3 / 3; }
+  .ticket-stub em { grid-area: 1 / 2; width: 28px; height: 28px; }
+}
+@container (max-height: 151px) {
+  .ticket-body { grid-template: auto auto / minmax(0, 1fr) auto; align-content: center; padding-block: 0; }
+  .ticket-title, .ticket-title.is-long { margin: 0 0 4px; font-size: var(--fs-title); line-height: 20px; letter-spacing: -.01em; }
+  .ticket-stamp { align-self: center; }
+  .ticket-facts { grid-area: 2 / 1 / 3 / 2; max-width: 340px; }
+  .ticket-fact { font-size: var(--fs-label); line-height: 14px; }
+  .ticket-fact b { font-size: var(--fs-object); line-height: 20px; letter-spacing: -.01em; }
+  .ticket-stub { align-content: center; padding-block: 0; }
+  .ticket-stub b { margin-top: 2px; font-size: var(--fs-emph); line-height: 17px; -webkit-line-clamp: 3; }
+}
+@container (max-height: 151px) and (max-width: 639px) { .ticket-stamp { display: none; } }
+@container (max-height: 94px) { .ticket-title, .ticket-title.is-long { -webkit-line-clamp: 1; } .ticket-stub b { -webkit-line-clamp: 2; } }
+@container ((max-width: 519px) and (min-height: 330px)) or (max-width: 399px) {
+  .ticket { flex-direction: column; max-width: 420px; height: auto; }
+  .ticket-body, .ticket-stub { mask-repeat: round no-repeat, no-repeat, no-repeat; mask-size: 19px 100%, auto, auto; }
+  .ticket-body { flex: none; grid-template: none / minmax(0, 1fr); padding: 24px 24px 22px; border: 0; border-bottom: 3px dotted var(--surface);
+    mask-image: radial-gradient(circle 5px at 50% 0, var(--bite)), radial-gradient(var(--nick) at 0 100%, var(--bite)), radial-gradient(var(--nick) at 100% 100%, var(--bite)); }
+  .ticket.is-last .ticket-body { padding-right: 24px; mask-image: radial-gradient(circle 5px at 50% 0, var(--bite)), radial-gradient(circle 5px at 50% 100%, var(--bite)); mask-repeat: round no-repeat; mask-size: 19px 100%; }
+  .ticket-title, .ticket-title.is-long { margin: 0; font-size: var(--fs-figure); line-height: 28px; letter-spacing: -.02em; -webkit-line-clamp: 4; }
+  .ticket-stamp { display: grid; grid-area: auto; width: 217px; margin: 10px 0 12px -4px; }
+  .ticket-facts { grid-area: auto; flex-wrap: wrap; gap: 12px 20px; }
+  .ticket-fact, .ticket-fact:nth-child(3) { display: grid; font-size: var(--fs-body); line-height: 18px; }
+  .ticket-fact b { font-size: var(--fs-ticket); line-height: 36px; letter-spacing: -.025em; }
+  .ticket-code { display: block; grid-area: auto; }
+  .ticket-stub { grid-template: auto auto / minmax(0, 1fr) auto; column-gap: 12px; width: auto; padding: 18px 24px 24px; transform-origin: 0 0;
+    mask-image: radial-gradient(circle 5px at 50% 100%, var(--bite)), radial-gradient(var(--nick) at 0 0, var(--bite)), radial-gradient(var(--nick) at 100% 0, var(--bite)); }
+  .ticket-stub b { grid-area: 2 / 1; margin-top: 4px; font-size: var(--fs-object); line-height: 22px; -webkit-line-clamp: 4; }
+  .ticket-stub em { grid-area: 1 / 2 / 3 / 3; align-self: center; width: 44px; height: 44px; }
+  button.ticket-stub:hover { transform: translateY(4px) rotate(1deg); }
+  button.ticket-stub:active { transform: translateY(5px) rotate(1deg); }
+}
 .io .btn[data-action=lc-login] { margin: 2px 10px 10px; }
-@container (max-width: 520px) { .stands { grid-template-columns: minmax(0, 1fr); } }

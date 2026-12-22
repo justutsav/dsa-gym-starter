@@ -16,6 +16,7 @@ export const P = {
   problem: (id: string) => path.join(GYM_DIR, 'problems', id),
   workspace: (id: string, lang: Lang = 'cpp') => path.join(GYM_DIR, 'workspace', id, SOURCE[lang]),
   data: (...p: string[]) => path.join(GYM_DIR, 'data', ...p),
+  scratch: (...p: string[]) => path.join(GYM_DIR, 'code', ...p),
 };
 
 // ---- types -----------------------------------------------------------------
@@ -40,6 +41,7 @@ export interface Meta {
   status: 'draft' | 'ready' | 'archived';
   source?: Source; // a problem imported from LeetCode (shared/leetcode.ts)
   origin?: Origin; // a problem sent by Competitive Companion (shared/companion.ts): the page's samples only, never scored
+  set?: string; // a weekly set's problem: the week's key (shared/weekly.ts); listed under Weekly, never in Problems
 }
 /** Where a problem sent by the browser extension lives: the site's name, its page, and the contest or set it is in. */
 export interface Origin { site: string; url: string; group: string }
@@ -100,6 +102,7 @@ export interface State {
   shownAt?: string; // when it came on screen this time: a plan newer than this one wins at launch
   lastRun: RunSummary | null;
   lastSubmission: number | null;
+  scratch?: string | null; // the file open in the Code view while that view is on screen (shared/scratch.ts)
 }
 
 export interface CoachState {
@@ -111,7 +114,7 @@ export interface CoachState {
   transcript?: string; // where the agent keeps this conversation, as its hooks say (the chat view reads it: server/chat.ts)
 }
 
-export type AgentId = 'antigravity' | 'claude' | 'codex' | 'gemini' | 'other';
+export type AgentId = 'antigravity' | 'opencode' | 'claude' | 'codex' | 'gemini' | 'other';
 
 export interface Config {
   port: number;
@@ -126,6 +129,7 @@ export interface Config {
     staleDays: number;
   };
   coachReviews: boolean;
+  weeklySet: boolean; // from Friday 18:00 the coach makes the week's revision set (shared/weekly.ts)
   companion: boolean; // take the problems the Competitive Companion browser extension sends (server/companion.ts)
   greetOnLaunch: boolean;
   rememberChats: boolean;
@@ -141,7 +145,10 @@ export interface Config {
   language: Lang; // what he codes in (the first-run screen): a problem with no code of his yet opens in it
   agent: AgentId; // which CLI runs in the coach dock (shared/agent.ts)
   agentCommand: string; // agent 'other': a command line, split into argv and run without a shell
-  openrouterModel: string; // with an OpenRouter key (shared/openrouter.ts): the model slug, '' = the agent's default
+  opencodeModel: string; // agent 'opencode': a model of a provider he connected there ("anthropic/..."), '' = its free ones (shared/opencode.ts)
+  openrouterModel: string; // with a saved API key (shared/openrouter.ts): OpenRouter's model slug or one of CLAUDE_MODELS, '' = the agent's default
+  keyOn: boolean; // false: the saved API key is kept but not used, the agents run on his own login
+  coachEffort: string; // with a saved Claude key: one of EFFORTS (shared/openrouter.ts), '' = Claude Code's default
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -157,6 +164,7 @@ export const DEFAULT_CONFIG: Config = {
     staleDays: 21,
   },
   coachReviews: true,
+  weeklySet: true,
   companion: true,
   greetOnLaunch: true,
   rememberChats: true, // the coach starts by continuing today's conversation, if there is one (server/coach.ts)
@@ -166,7 +174,7 @@ export const DEFAULT_CONFIG: Config = {
   // --strict-mcp-config and --no-chrome also keep out his account's claude.ai connectors, plugin MCP
   // servers and Claude in Chrome (checked with /mcp on Claude Code 2.1.329: 8 servers before, 1 after).
   // The owner (2026-12-08): the coach always starts in auto mode, a resumed chat too (checked on 2.1.337: "auto mode on").
-  coachArgs: ['--setting-sources', 'project,local', '--permission-mode', 'auto', '--strict-mcp-config', '--no-chrome'],
+  coachArgs: ['--setting-sources', 'project,local', '--permission-mode', 'auto', '--strict-mcp-config', '--no-chrome', '--tools', 'Bash,Read,Edit,Write,Skill'], // all the coach has ever used (10 chats, 2026-12-20): every other tool is paid for in every chat
   // Claude tabs (owner, 2026-11-29) are his own Claude Code: his global settings, hooks and skills, no coach limits.
   tabArgs: [],
   model: null,
@@ -177,7 +185,10 @@ export const DEFAULT_CONFIG: Config = {
   language: 'cpp',
   agent: 'claude', // what a config.json from before this setting means; a new gym starts on NEW_GYM_AGENT
   agentCommand: '',
+  opencodeModel: '',
   openrouterModel: '',
+  keyOn: true,
+  coachEffort: '',
 };
 
 /** Free with a personal Google account; Gemini CLI stopped serving those on 2026-06-18 (the owner, 2026-12-15:
@@ -205,6 +216,27 @@ export function writeFileAtomic(file: string, text: string | Buffer): void {
 
 export function writeJson(file: string, value: unknown): void {
   writeFileAtomic(file, JSON.stringify(value, null, 2) + '\n');
+}
+
+/** One change at a time, across processes: for a file that the app's server and a `gym` command both read, change and write. */
+export function withLock<T>(file: string, run: () => T): T {
+  const lock = `${file}.lock`; // an empty folder: making one is atomic, and git never commits it
+  for (;;) {
+    try {
+      fs.mkdirSync(lock);
+      break;
+    } catch (e: any) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+    // shortcut: such a change takes milliseconds, so a lock 5 s old was left by a process that died; nothing slow may run under one
+    if (Date.now() - (fs.statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 5000) fs.rmSync(lock, { recursive: true, force: true });
+    else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+  try {
+    return run();
+  } finally {
+    fs.rmSync(lock, { recursive: true, force: true });
+  }
 }
 
 export function readJsonl<T>(file: string): T[] {
@@ -373,6 +405,19 @@ function javaStarter({ fn, slug }: Source): string {
 
 /** A LeetCode problem's own template, kept beside its statement until he types (shared/leetcode.ts writes it). */
 export const starterFile = (id: string, lang: Lang) => path.join(P.problem(id), `starter.${lang}`);
+/** A fix-the-bug problem of a weekly set. Its mark is the coach's record of the planted bug, not a starter: every LeetCode
+ *  problem has one of those too. build-problem asks for both. */
+export const plantedBug = (id: string) => fs.existsSync(path.join(P.problem(id), 'ref', 'bug.md'));
+
+/** Is the program with the planted bug still what his editor holds? He may have cleared it and written his own: then fewer
+ *  than half of its lines are left (lines like "}" and "int t;" are in every program and do not count). */
+export function holdsPlanted(id: string, lang: Lang): boolean {
+  if (!plantedBug(id) || !fs.existsSync(starterFile(id, lang))) return false;
+  const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter((l) => l.length > 12);
+  const given = lines(fs.readFileSync(starterFile(id, lang), 'utf8'));
+  const his = new Set(lines(readCode(id, lang)));
+  return given.filter((l) => his.has(l)).length * 2 >= given.length;
+}
 
 const mtime = (f: string) => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? -1;
 

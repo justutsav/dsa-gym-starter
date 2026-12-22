@@ -8,7 +8,7 @@ import { before, test } from 'node:test';
 import { initGym } from '../launcher/init';
 import { runSamples } from '../shared/actions';
 import { compile, runBinary, runOneTest } from '../shared/judge';
-import { LcQuestion, cppType, importLeetCode, lcCompileText, lcMatch, liveContestOf, lcProgram, lcWrap, splitAnswer, unsupported, writeLeetCodeProblem } from '../shared/leetcode';
+import { LcQuestion, cppType, importLeetCode, lcCompileText, lcMatch, lcProgram, lcWrap, splitAnswer, unsupported, writeLeetCodeProblem } from '../shared/leetcode';
 import { LcFn, Meta, P, codeLang, javaType, listTests, loadConfig, loadMeta, readCode, starterFile, writeJson } from '../shared/store';
 
 before(() => {
@@ -347,13 +347,16 @@ test('GYM_NO_SYNC=1 refuses every LeetCode call', async () => {
   }
 });
 
-test('a live contest blocks its own problems only; an unreadable one blocks all; an ended one none', async () => {
-  const now = Date.parse('2026-12-20T03:00:00Z');
-  const c = (id: string, start: string) => ({ platform: 'leetcode', id, name: id, start, minutes: 90, rated: true, url: '' });
-  const live = [c('weekly-contest-500', '2026-12-20T02:30:00Z')];
-  const list = async () => ['two-sum-x', 'grid-y'];
-  assert.equal(await liveContestOf('grid-y', now, live, list), 'weekly-contest-500');
-  assert.equal(await liveContestOf('two-sum', now, live, list), null);
-  assert.equal(await liveContestOf('grid-y', now, [c('weekly-contest-499', '2026-12-13T02:30:00Z')], list), null); // ended
-  assert.equal(await liveContestOf('two-sum', now, [c('biweekly-contest-200', '2026-12-20T02:00:00Z')], async () => { throw new Error('offline'); }), 'biweekly-contest-200');
+test('a weekly set never takes a LeetCode problem the gym has; a refresh keeps its key; a key that is not a date is refused', () => {
+  const had = writeLeetCodeProblem(Q); // in the gym already (the import test), or now
+  const file = path.join(P.problem(had.id), 'meta.json');
+  const was = fs.readFileSync(file, 'utf8');
+  assert.throws(() => writeLeetCodeProblem(Q, { set: '2026-12-18' }), /already in the gym/);
+  assert.equal(fs.readFileSync(file, 'utf8'), was);
+  const dup = { ...Q, questionId: '217', questionFrontendId: '217', title: 'Contains Duplicate', titleSlug: 'contains-duplicate' };
+  const fresh = writeLeetCodeProblem(dup, { set: '2026-12-18' });
+  assert.equal(loadMeta(fresh.id).set, '2026-12-18');
+  writeLeetCodeProblem(dup);
+  assert.equal(loadMeta(fresh.id).set, '2026-12-18');
+  assert.throws(() => writeLeetCodeProblem({ ...dup, titleSlug: 'valid-anagram' }, { set: 'friday' }), /set must be a date YYYY-MM-DD/);
 });

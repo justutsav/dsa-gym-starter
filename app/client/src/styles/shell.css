@@ -12,6 +12,8 @@
 .rail-item .lucide { width: 19px; height: 19px; }
 .rail-item:hover { color: var(--text); background: var(--surface); }
 .rail-item[aria-current="page"] { color: var(--text); background: var(--raised); }
+.rail-item.rail-weekly { position: relative; color: var(--weekly); }
+.rail-badge { position: absolute; top: 3px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-chip); background: var(--weekly); color: var(--on-bright); font-size: var(--fs-label); font-weight: 600; line-height: 16px; text-align: center; }
 .rail-space { flex: 1; }
 
 /* main column: the top bar, then the active view */
@@ -49,9 +51,11 @@
    Its divider stays at its left edge, so dragging it right brings the main view back. */
 .app.is-coach-full > .main { display: none; }
 .app.is-coach-full > .dock.is-open { grid-column: 2 / 4; width: auto; max-width: none; }
-/* the whole window: the buttons, the cards and the foot keep to the chat's column (only the terminal uses all of it) */
+/* the whole window: the buttons, the advice and the foot keep to the chat's column (only the terminal uses all of it).
+   A drawing gets a wider one: with the room, what belongs to a picture stands beside it, not under it (owner, 2026-12-18) */
 .app.is-coach-full .dock :is(.dock-actions, .dock-foot) { width: min(100%, 784px); margin-inline: auto; }
-.app.is-coach-full .dock :is(.visuals, .advice) { padding-inline: max(0px, (100% - 784px) / 2); }
+.app.is-coach-full .dock .advice { padding-inline: max(0px, (100% - 784px) / 2); }
+.app.is-coach-full .dock .visuals { padding-inline: max(0px, (100% - 1200px) / 2); }
 /* a window with room for it: the drawings or the advice beside the chat, from the tabs to the bottom. The chat keeps the dock's
    side of the window, where it stands in the split view too; a wider window gives the rest to the drawing */
 .dock-panel.has-beside { display: grid; grid-template: 'head head' auto 'side acts' auto 'side chat' minmax(0, 1fr) 'side foot' auto / max(44%, 100% - 820px) minmax(0, 1fr); }
@@ -194,7 +198,7 @@ details.advice-card:not([open]) > .advice-head { margin-bottom: 0; }
 .chat-earlier { align-self: center; }
 .chat-day { display: flex; align-items: center; gap: var(--s-2h); color: var(--text-3); font-size: var(--fs-meta); }
 .chat-day::before, .chat-day::after { content: ''; flex: 1; height: 1px; background: var(--line); }
-.chat-note { align-self: center; color: var(--text-3); font-size: var(--fs-label); }
+.chat-note { align-self: center; color: var(--text-3); font-size: var(--fs-label); text-align: center; text-wrap: balance; }
 /* his side: his words as he typed them, pasted code as code */
 .chat-you { align-self: flex-end; max-width: 88%; display: grid; gap: var(--s-1h); justify-items: end; min-width: 0; }
 .chat-you-text { max-width: 100%; padding: var(--s-2) var(--s-2h); background: var(--raised); border-radius: var(--r-panel); color: var(--text); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -249,6 +253,7 @@ details.advice-card:not([open]) > .advice-head { margin-bottom: 0; }
 .chat-input::placeholder { color: var(--text-3); }
 .chat-box-row { display: flex; align-items: center; gap: var(--s-2); margin-left: calc(-1 * var(--s-1h)); }
 .chat-keys { display: inline-flex; align-items: center; gap: var(--s-3); min-width: 0; margin-right: auto; overflow: hidden; color: var(--text-3); font-size: var(--fs-meta); white-space: nowrap; }
+.chat-keys:first-child { margin-left: var(--s-1h); } /* no image button in front: in line with the text above */
 .chat-keys > span { display: inline-flex; align-items: center; gap: var(--s-1); }
 /* an image he sent: a click shows it whole */
 .chat-shot-open { display: block; max-width: 100%; border-radius: var(--r-control); cursor: zoom-in; }
@@ -258,7 +263,12 @@ dialog.dialog:has(.chat-shot-full) { width: fit-content; max-width: 94vw; }
 .chat-shot-pick { position: relative; display: inline-block; }
 .chat-shot-pick > .icon-btn { position: absolute; top: -6px; right: -6px; border-radius: 50%; background: var(--float); border: 1px solid var(--line-strong); color: var(--text); }
 .chat-shot-loading { display: grid; place-items: center; color: var(--text-3); }
-.dock-view { margin-left: auto; }
+.dock-view { margin-left: auto; flex: none; }
+.dock-foot > .switch-field { flex: none; }
+.dock-model { min-width: 0; }
+.dock-model > button { max-width: 100%; }
+.dock-model > button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-model .menu-item:is(:nth-child(3), :nth-child(8)) { margin-top: 5px; box-shadow: 0 -3px 0 -2px var(--line-strong); } /* the models start here, then effort */
 .dock-view button[disabled] { opacity: 0.45; cursor: default; }
 
 /* the New problem popover (from the dock's button, Ctrl+N) */

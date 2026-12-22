@@ -25,6 +25,7 @@ test('a gym an older version marked set up without asking gets the screen again,
   initGym();
   assert.equal(fs.existsSync(path.join(GYM_DIR, 'AGENTS.md')), true, 'initGym copies the Codex file');
   assert.equal(fs.existsSync(path.join(GYM_DIR, 'GEMINI.md')), true, 'and the Gemini file');
+  assert.equal(fs.existsSync(path.join(GYM_DIR, 'OPENCODE.md')), true, 'and the OpenCode file');
   assert.equal(loadConfig().agent, 'antigravity', 'a new gym starts on Antigravity CLI');
   assert.equal(reopenUnansweredSetup(), false, 'a new gym is not set up: nothing to reopen');
 
@@ -37,7 +38,7 @@ test('a gym an older version marked set up without asking gets the screen again,
   assert.equal(reopenUnansweredSetup(), false, 'once');
 
   // answered on the screen: never asked again
-  saveSetup({ name: '', language: 'cpp', platforms: {}, agent: 'claude', agentCommand: '', openrouterModel: '' });
+  saveSetup({ name: '', language: 'cpp', platforms: {}, agent: 'claude', agentCommand: '', opencodeModel: '', openrouterModel: '', coachEffort: '' });
   assert.equal(reopenUnansweredSetup(), false);
   assert.equal(loadConfig().setupDone, true);
 
@@ -56,6 +57,7 @@ test('agent command: Claude Code is exactly what the app always ran; the others 
   assert.deepEqual(agentLaunch({ ...base, agent: 'codex' }), { command: 'codex', args: ['-c', 'check_for_update_on_startup=false'], claude: false });
   assert.deepEqual(agentLaunch({ ...base, agent: 'gemini' }), { command: 'gemini', args: [], claude: false });
   assert.deepEqual(agentLaunch({ ...base, agent: 'antigravity' }, true), { command: 'agy', args: [], claude: false });
+  assert.deepEqual(agentLaunch({ ...base, agent: 'opencode' }, true), { command: 'opencode', args: [], claude: false });
   assert.deepEqual(agentLaunch({ ...base, agent: 'other', agentCommand: 'aider --model "gpt 4"' }), { command: 'aider', args: ['--model', 'gpt 4'], claude: false });
   assert.throws(() => agentLaunch({ ...base, agent: 'other', agentCommand: '' }), /empty|missing/);
 });
@@ -94,7 +96,9 @@ test('onPath finds an executable file, not a directory or a plain file', () => {
 test('setup answers: empty handles are left out, bad ones and bad commands are refused', () => {
   const bin = path.join(GYM_DIR, 'fakebin');
   const ok = checkSetup({ name: '  Asha\n Rao ', platforms: { leetcode: ' asha_r ', codeforces: '', codechef: '   ', nope: 'x' }, agent: 'codex' }, bin);
-  assert.deepEqual(ok, { name: 'Asha Rao', language: 'cpp', platforms: { leetcode: 'asha_r' }, agent: 'codex', agentCommand: '', openrouterModel: '' });
+  assert.deepEqual(ok, { name: 'Asha Rao', language: 'cpp', platforms: { leetcode: 'asha_r' }, agent: 'codex', agentCommand: '', opencodeModel: '', openrouterModel: '', coachEffort: '' });
+  assert.equal(checkSetup({ agent: 'opencode', opencodeModel: ' anthropic/claude-sonnet-5-5 ' }, bin).opencodeModel, 'anthropic/claude-sonnet-5-5');
+  assert.throws(() => checkSetup({ agent: 'opencode', opencodeModel: '--auto' }, bin), /OpenCode model/);
   assert.deepEqual(checkSetup({ name: '', platforms: {}, agent: 'claude', agentCommand: 'ignored' }, bin).platforms, {}, 'every handle skipped is fine');
   assert.equal(checkSetup({ agent: 'claude' }, bin).agentCommand, '');
   assert.equal(checkSetup({ agent: 'claude', language: 'java' }, bin).language, 'java');
@@ -116,9 +120,10 @@ test('setup answers: empty handles are left out, bad ones and bad commands are r
 
 test('saving the answers marks the gym set up, drops unlinked handles, and the info lists installed agents', () => {
   writeJson(P.config(), { ...DEFAULT_CONFIG, platforms: { leetcode: 'old', codechef: 'gone' }, port: 4999 });
-  saveSetup({ name: 'Asha', language: 'java', platforms: { leetcode: 'new' }, agent: 'gemini', agentCommand: '', openrouterModel: '' });
+  saveSetup({ name: 'Asha', language: 'java', platforms: { leetcode: 'new' }, agent: 'gemini', agentCommand: '', opencodeModel: 'acme/big', openrouterModel: '', coachEffort: '' });
   const c = loadConfig();
   assert.deepEqual([c.setupDone, c.profile.name, c.platforms, c.agent, c.port], [true, 'Asha', { leetcode: 'new' }, 'gemini', 4999]);
+  assert.equal(setupInfo('').opencodeModel, 'acme/big');
   const info = setupInfo(path.join(GYM_DIR, 'fakebin'));
   assert.equal(c.language, 'java');
   assert.deepEqual([info.language, info.languages.map((l) => [l.id, l.installed])], ['java', [['cpp', true], ['java', true]]]);
@@ -128,6 +133,7 @@ test('saving the answers marks the gym set up, drops unlinked handles, and the i
     ['claude', false, 'npm install -g @anthropic-ai/claude-code'],
     ['codex', false, 'npm install -g @openai/codex'],
     ['gemini', false, 'npm install -g @google/gemini-cli'],
+    ['opencode', false, 'curl -fsSL https://opencode.ai/v2/install | bash'],
     ['other', null, null],
   ]);
   assert.deepEqual(info.platforms.map((p) => p.id), ['codeforces', 'leetcode', 'codechef', 'hackerrank', 'smartinterviews']);

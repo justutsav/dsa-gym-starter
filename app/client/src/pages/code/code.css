@@ -1,0 +1,29 @@
+/* Code: files | the editor over input and output. The editor panel is Practice's (practice.css). */
+.codev { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 10px; height: 100%; min-height: 0; }
+.codev-bar { display: flex; align-items: center; gap: 8px; flex: none; min-height: 36px; padding: 0 6px 0 14px; color: var(--text-2); font-size: var(--fs-label); }
+.codev-files { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.codev-files > .codev-bar { height: 44px; border-bottom: 1px solid var(--line); }
+.codev-files ul { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 6px; list-style: none; }
+.codev-files li { display: flex; align-items: center; border-radius: var(--r-control); color: var(--text-2); }
+.codev-files li:hover { background: var(--hover); }
+.codev-files li.is-on { background: var(--raised); color: var(--text); }
+.codev-files li.is-dragged { opacity: .5; }
+.codev-files .is-drop { background: var(--hover); outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-control); }
+.codev-files li > button:not(.codev-file) { display: none; flex: none; }
+.codev-files li:is(:hover, :focus-within) > button:not(.codev-file) { display: inline-grid; }
+.codev-file { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 32px; padding: 0 8px 0 calc(8px + 14px * var(--depth)); text-align: left; }
+.codev-file .is-shut { transform: rotate(-90deg); }
+.codev-file .lucide { flex: none; width: 14px; height: 14px; color: var(--text-3); }
+.codev-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.codev-empty { display: grid; place-items: center; }
+.codev-work { display: grid; grid-template-rows: minmax(0, 1fr) 10px clamp(90px, var(--io-h), calc(100% - 210px)); min-width: 0; min-height: 0; container: work / inline-size; }
+.codev-work > .divider { height: auto; }
+.codev-io { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; min-height: 0; }
+.codev-io > .panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.codev-io > .panel:has(textarea:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.codev-io .codev-bar { padding-right: 14px; }
+.codev-io textarea, .codev-out { flex: 1; min-height: 0; margin: 0; padding: 4px 14px 10px; overflow: auto; border: 0; outline: 0; resize: none; background: none; color: var(--text); font: 400 var(--fs-code)/20px var(--mono); }
+.codev-out { white-space: pre-wrap; overflow-wrap: anywhere; }
+.codev-err, .codev-state.is-bad { color: var(--wa); }
+.codev-state.is-ok { color: var(--ac); }
+@container view (max-width: 700px) { .codev { grid-template-columns: 140px minmax(0, 1fr); } }

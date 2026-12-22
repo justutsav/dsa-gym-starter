@@ -39,6 +39,7 @@ Let the trace program print the steps: it knows every position, you would miscou
 
 - The first step is the start, before anything ran. Every later step is one decision and the change it makes: the picture, the variables and the lit `line` all show the moment just AFTER that line ran, and the caption says why ("a[3] is 5, smaller than 7: lo = mid + 1" with lo already on its new cell). A line lit with its change still to come teaches him the wrong line.
 - Every step shows the same parts in the same order, so only what changed moves. Define the array once (`a = [1, 3, 4]`) and use it in every step. Give two arrays in one step different labels.
+- A recursion with a loop in it (backtracking). 2026-12-18, he could not follow it: a step lit the end of a call and the `for` line before it was never lit, and the loops all looked the same. So: one `Arr` for the loop of each open call, its name starting with `loop` and naming the call (`"loop 1: in go(w=empty)"`, `"loop 2: in go(w=a)"`), the loop variable as its pointer, `now` only on the letter of the loop that is running, `off` on the letters it is done with. A loop is in a step only while its call is open: it comes in the step where the call line is lit and is gone in the step where that call ends. Never draw a loop that is not open, greyed or empty: the app keeps its place, shades the loops lighter to darker by depth and brings a new one in from its caller's. This is the one exception to "the same parts in every step". One step per line that runs, with that line lit and the why in the caption: the base check, the loop taking its next value, the `if`, the add, the call, the return, the undo, the loop finding no value left, the end of the call. Nothing happens between two steps. Up to 60 steps here: take the smallest input that still opens a second loop.
 - A caption says what just happened and why, in at most 12 words. The marks mean the same everywhere: `now` the cell this step is about, `ref` the cells it reads or compares with, `good` a match or the answer, `bad` a mismatch, `off` out of play (a thrown-away half, never a value that just changed). In a still picture `now` marks the one cell your label is about.
 - `Steps` with `code` and `line` when the point is how the code runs. Without them when the point is the idea.
 - Play stops at a step that has a `Quiz`, so he answers first. One or two in a walk-through, not one in every step.
@@ -49,9 +50,9 @@ Let the trace program print the steps: it knows every position, you would miscou
 
 ## A new topic opens with a Topic
 
-The `gym-teach` skill says when. One `Topic` alone in `visuals/start-<topic>.md`: eight small screens, one question each, and a button at the end that sends you on. It holds no paragraph anywhere: `gym check-visual` counts the letters of every line, so cut words until it prints OK.
+The `gym-teach` skill says when. One `Topic` alone in `visuals/start-<topic>.md`: eight small screens, one question each, and a button at the end that sends you on. It holds no paragraph anywhere: `gym check-visual` counts the letters of every line. When a line is too long, say less in it, but keep it a whole sentence that a newcomer understands.
 
-- Bold words first, then the rest ("Sudoku: fill a cell, erase it when stuck"): he skims the bold words.
+- Bold words first, then the rest ("Sudoku: Write a number in a cell and go on. When you get stuck, erase it and try another."): he skims the bold words.
 - `picture` is the idea at a glance on a tiny input (the tree of choices, the half that is thrown away). `inner` is what it uses inside (`Calls` for a recursion, a `Tree` for a heap). Give both whenever the topic has them.
 - `cool` is what he would tell a friend: a size that surprises, a famous crash, a game that runs on it. True, or not there.
 

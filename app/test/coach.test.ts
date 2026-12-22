@@ -9,8 +9,10 @@ import WebSocket from 'ws';
 import { initGym } from '../launcher/init';
 import { buildProblem, newProblem } from '../shared/problems';
 import { readDay } from '../shared/chats';
+import { saveOpenRouterKey } from '../shared/openrouter';
 import { chatFromToday } from '../server/coach';
-import { APP_DIR, DEFAULT_CONFIG, GYM_DIR, P, localDay, writeJson } from '../shared/store';
+import { APP_DIR, DEFAULT_CONFIG, GYM_DIR, P, appendJsonl, isoLocal, loadMeta, localDay, writeJson } from '../shared/store';
+import { loadWeekly, weekKey } from '../shared/weekly';
 import { parseHandover } from '../server/tabs';
 
 const PORT = 4900 + Math.floor(Math.random() * 90);
@@ -81,7 +83,9 @@ before(async () => {
 async function startServer() {
   server = spawn(process.execPath, [path.join(APP_DIR, 'dist', 'server', 'index.js')], {
     env: {
+      GYM_RECORD_MS: '300',
       ...process.env, GYM_DIR, GYM_PORT: String(PORT), STUB_START_DELAY: '1200', GYM_COACH_WAIT_MS: '20000', CLAUDE_CONFIG_DIR: CONFIG_DIR,
+      GYM_WEEKLY_TICK_MS: '200', GYM_UPDATE_QUIET_MS: '400', // the last test; until then too few problems are solved for a weekly set
       ANTHROPIC_API_KEY: 'sk-ant-should-not-leak', ANTHROPIC_AUTH_TOKEN: 'tok-should-not-leak', CLAUDECODE: '1',
     },
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -227,6 +231,134 @@ test('Restart starts a fresh session without a second greeting; Resume passes --
   await until('resumed', () => /STUB READY args=\["--continue"\]/.test(screen));
 });
 
+test('on a Claude key: every message is one `claude -p` of one conversation, with the picked model and effort', async () => {
+  saveOpenRouterKey('sk-ant-api03-' + 'ef56'.repeat(20)); // made up
+  const file = path.join(GYM_DIR, 'recorded.jsonl');
+  const recorded = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
+  try {
+    await until('ready', () => status.ready && !status.busy);
+    await post('/api/coach-model', { model: 'sonnet', effort: 'high' });
+    await until('restarted', () => /Coach on your Claude API key/.test(screen) && status.ready);
+    assert.deepEqual(status.keyed, { on: true, claude: true, model: 'sonnet', effort: 'high' });
+    await post('/api/coach/say', { text: 'one' });
+    await until('answered', () => /GOT one/.test(screen) && !status.busy);
+    assert.match(screen.replace(/[\r\n]+/g, ' '), /PRINT \[.*"--model","sonnet","--effort","high","-p".*"--verbose"\] GOT one/, 'a new conversation');
+    await post('/api/coach/say', { text: 'two' });
+    await until('answered again', () => /GOT two/.test(screen) && !status.busy);
+    assert.match(screen.replace(/[\r\n]+/g, ' '), /"--resume","stub-print"\] GOT two/, 'the same conversation');
+    await until('what it answered is recorded after it, in a copy of the conversation', () => /\\"two\\".*"--resume","stub-print","--fork-session","--no-session-persistence"/.test(recorded()));
+    assert.equal(recorded().match(/\\"one\\"/g)?.length, 1, 'each answer is recorded once');
+    await post('/api/coach/say', { text: 'STUB-BROKE' });
+    await until('the reason is shown, and the coach is free', () => /Credit balance is too low/.test(screen) && !status.busy);
+    await post('/api/coach/say', { text: 'STUB-SLOW' });
+    await until('at work', () => /GOT STUB-SLOW/.test(screen) && status.busy);
+    await post('/api/coach/stop');
+    await until('stopped', () => /Stopped\./.test(screen) && !status.busy);
+    await post('/api/coach-key', { on: false });
+    await until('on his own login, the key still saved', () => /STUB READY/.test(screen) && !/Coach on your Claude API key/.test(screen) && status.ready && status.keyed?.on === false);
+    await post('/api/coach-key', { on: true });
+    await until('on the key again', () => /Coach on your Claude API key/.test(screen) && status.ready && status.keyed?.on === true);
+    assert.ok(!screen.includes('ef56ef56'));
+    await sleep(600);
+    assert.doesNotMatch(recorded(), /STUB-/, 'a message without an answer leaves nothing to record');
+  } finally {
+    saveOpenRouterKey(null);
+    await post('/api/coach/restart');
+    await until('back', () => /STUB READY args=\[\]/.test(screen) && status.ready);
+  }
+});
+
+test('a chat of another login: what he sends waits until its question is answered in the terminal', async () => {
+  fs.writeFileSync(path.join(GYM_DIR, 'other-account'), '');
+  try {
+    await post('/api/coach/resume');
+    await until('ready', () => status.ready);
+    await post('/api/coach/say', { text: 'hey' });
+    await until('the question', () => status.asks === 'account');
+    assert.equal(status.ready, false);
+    await sleep(3500);
+    assert.ok(!/MENU GOT/.test(screen), 'nothing is typed into the menu');
+    assert.ok(!/DONE: hey/.test(screen));
+    ws.send(JSON.stringify({ t: 'input', d: '\x1b[B' }));
+    await until('delivered', () => /DONE: hey/.test(screen) && !status.asks);
+  } finally {
+    fs.rmSync(path.join(GYM_DIR, 'other-account'), { force: true });
+    await post('/api/coach/restart');
+    await until('back', () => /STUB READY args=\[\]/.test(screen) && status.ready);
+  }
+});
+
+test('another coach goes on with the chat of today; a Restart is an empty one', async () => {
+  const chat = async (): Promise<any[]> => (await (await fetch(`${BASE}/api/chat`, { headers: { cookie } })).json() as any).items;
+  const pick = (agent: string, more: object = {}) => post('/api/setup', { name: '', platforms: {}, agent, ...more });
+  const file = path.join(GYM_DIR, 'stub-opencode.jsonl');
+  const calls = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+  fs.copyFileSync(path.join(APP_DIR, 'test', 'fixtures', 'stub-opencode.js'), path.join(GYM_DIR, 'bin', 'opencode')); // the coach's PATH starts there
+  try {
+    await until('ready', () => status.ready && !status.busy);
+    await post('/api/coach/say', { text: 'said to Claude' });
+    await until('answered', () => /DONE: said to Claude/.test(screen) && !status.busy);
+    await pick('opencode');
+    await until('on OpenCode', () => /Coach on OpenCode, on its free models\. A new chat/.test(screen) && status.ready);
+    let items = await chat();
+    assert.match(items.at(-1).text, /^OpenCode answers from here/);
+    assert.ok(items.some((i) => i.role === 'you' && i.text === 'said to Claude'), JSON.stringify(items));
+
+    await post('/api/coach/say', { text: 'said to OpenCode' });
+    await until('answered', () => /ANSWER to said to OpenCode/.test(screen) && !status.busy);
+    assert.match(calls()[0].message, /For him this chat goes on: [\s\S]* he: said to Claude\n/);
+    assert.equal((await chat()).at(-1).text, 'ANSWER to said to OpenCode');
+    assert.equal(readDay(localDay(new Date())).at(-1)!.a, 'ANSWER to said to OpenCode');
+
+    await pick('opencode', { opencodeModel: 'acme/big' }); // the model below it changes: the same conversation, no new start
+    await post('/api/coach/say', { text: 'and to a model of my own' });
+    await until('answered', () => /ANSWER to and to a model/.test(screen) && !status.busy);
+    assert.deepEqual([calls()[1].model, calls()[1].session], ['acme/big', calls()[0].session]);
+    assert.doesNotMatch(calls()[1].message, /For him this chat goes on/, 'told once');
+
+    await post('/api/coach/resume');
+    await until('its own conversation again', () => /This chat goes on/.test(screen) && status.ready);
+    assert.ok((await chat()).some((i) => i.text === 'said to Claude'));
+    await post('/api/coach/restart');
+    await until('a fresh one', () => /A new chat/.test(screen) && status.ready);
+    assert.deepEqual(await chat(), []);
+    await post('/api/coach/say', { text: 'after the Restart' });
+    await until('answered', () => /ANSWER to after the Restart/.test(screen) && !status.busy);
+    assert.notEqual(calls().at(-1).session, calls()[0].session);
+    assert.doesNotMatch(calls().at(-1).message, /said to/);
+
+    await pick('claude');
+    await until('back on Claude Code', () => /STUB READY args=\[\]/.test(screen) && status.ready);
+    items = await chat();
+    const texts = ['after the Restart', 'ANSWER to after the Restart', 'Claude Code answers from here. It knows how the chat above ended.'];
+    assert.deepEqual(items.map((i) => i.text), texts);
+
+    // the app starts again before a word was said: not the conversation of this morning, whose messages stand above already
+    const old = path.join(CONFIG_DIR, 'projects', fs.realpathSync(GYM_DIR).replace(/[^a-zA-Z0-9]/g, '-'));
+    fs.mkdirSync(old, { recursive: true });
+    const morning = path.join(old, 'morning.jsonl');
+    fs.writeFileSync(morning, `${JSON.stringify({ type: 'user', uuid: 'm1', timestamp: new Date().toISOString(), message: { role: 'user', content: 'said this morning' } })}\n`);
+    const ago = new Date(Date.now() - 60000);
+    fs.utimesSync(morning, ago, ago);
+    await stopServer();
+    screen = '';
+    status = {};
+    await startServer();
+    ws.send(JSON.stringify({ t: 'resize', cols: 101, rows: 31 }));
+    await until('started again', () => /STUB READY args=\[\]/.test(screen) && status.ready);
+    assert.deepEqual((await chat()).map((i) => i.text), texts);
+    await post('/api/coach/resume'); // by his hand it does come back, and stands alone
+    await until('resumed', () => /STUB READY args=\["--continue"\]/.test(screen) && status.ready);
+    writeJson(P.data('coach.json'), { ...JSON.parse(fs.readFileSync(P.data('coach.json'), 'utf8')), ts: isoLocal(), transcript: morning });
+    for (let i = 0; i < 40 && (await chat()).length !== 1; i++) await sleep(100);
+    assert.deepEqual((await chat()).map((i) => i.text), ['said this morning']);
+    fs.rmSync(morning);
+  } finally {
+    await post('/api/coach/restart');
+    await until('back', () => /STUB READY args=\[\]/.test(screen) && status.ready);
+  }
+});
+
 test('Review toggle off: Submit does not ask the coach', async () => {
   await until('ready', () => status.ready && !status.busy);
   await post('/api/settings', { coachReviews: false });
@@ -339,5 +471,44 @@ test('a message left for the coach opens a new conversation at its next start, o
   fs.writeFileSync(left, 'Teach me heaps from the start.\n');
   assert.equal(await openedWith(), '["Teach me heaps from the start."]');
   assert.ok(!fs.existsSync(left), 'taken');
+  assert.equal(await openedWith(), '[]', 'nothing was said in it yet: not back to the conversation before it');
+  fs.writeFileSync(path.join(chats, 'heaps.jsonl'), '{}\n'); // Claude Code writes the new one as he talks
+  const later = new Date(Date.now() + 10000);
+  fs.utimesSync(path.join(chats, 'heaps.jsonl'), later, later);
   assert.equal(await openedWith(), '["--continue"]', 'the start after it goes on with the conversation, and says nothing');
+});
+
+test('this week\'s set is asked for by itself, but never while a message of his stands unsent: in the terminal, in the chat box', async () => {
+  const say = (o: object) => ws.send(JSON.stringify(o));
+  const asks = () => Object.values(loadWeekly().requests).flat().length;
+  await until('idle', () => status.ready && !status.busy);
+  say({ t: 'input', d: 'half a question' });
+  say({ t: 'draft', on: true });
+  for (const n of [1, 2, 3]) { // now a set is due
+    const id = path.basename(newProblem(`solved-${n}`, 'arrays', 1));
+    writeJson(path.join(P.problem(id), 'meta.json'), { ...loadMeta(id), status: 'ready' });
+    appendJsonl(P.data('submissions.jsonl'), { n: 900 + n, ts: isoLocal(), problem: id, verdict: 'AC', passed: 1, total: 1 });
+  }
+  await sleep(1500);
+  assert.equal(asks(), 0, 'one stands in the terminal, one in the chat box');
+  say({ t: 'draft', on: false });
+  await sleep(1500);
+  assert.equal(asks(), 0, 'the one in the terminal still stands');
+  say({ t: 'draft', on: true });
+  say({ t: 'input', d: '\r' });
+  await until('his question answered', () => screen.includes('DONE: half a question') && !status.busy);
+  await sleep(1500);
+  assert.equal(asks(), 0, 'the one in the chat box still stands');
+  say({ t: 'draft', on: false });
+  await until('the set asked for', () => screen.includes(`GOT: /gym-weekly ${weekKey(new Date())}`));
+  assert.equal(asks(), 1);
+
+  say({ t: 'draft', on: true });
+  await until('idle again', () => status.ready && !status.busy);
+  fs.rmSync(P.data('weekly.json')); // due again
+  await sleep(1500);
+  assert.equal(asks(), 0);
+  ws.close(); // the window with the unsent message is gone, and the message with it
+  await until('asked again', () => asks() === 1);
+  ws = await connect();
 });

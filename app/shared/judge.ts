@@ -36,7 +36,7 @@ const defaultCompiler = () => (process.platform === 'darwin' && homebrewGcc()) |
 // Java: javac builds Main.class, runBinary starts it on the JVM (heap capped with -Xmx, not with an address-space limit).
 const JAVA = { compiler: 'javac', flags: ['-encoding', 'UTF-8', '-Xlint:all'] };
 
-const CACHE = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'dsa-gym');
+export const CACHE = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'dsa-gym');
 const ENV = { ...process.env, LC_ALL: 'C', LANG: 'C' }; // plain ASCII quotes in compiler messages
 
 export interface Diagnostic {
@@ -142,6 +142,16 @@ function moveIntoPlace(work: string, dir: string) {
   }
 }
 
+/** A cache hit marks its program as in use: shared/cleanup.ts deletes the programs unused for 2 days. */
+function touch(dir: string) {
+  try {
+    const now = new Date();
+    fs.utimesSync(dir, now, now);
+  } catch {
+    /* a read-only cache: the program may just go sooner */
+  }
+}
+
 /** Compile `code`. Results are cached by a hash of the code, so Submit right after Run is instant. */
 export function compile(code: string, mode: 'release' | 'sanitize' | 'debug' = 'release', lang: Lang = 'cpp'): CompileResult {
   if (lang === 'java') return compileJava(code, mode === 'debug');
@@ -153,6 +163,7 @@ export function compile(code: string, mode: 'release' | 'sanitize' | 'debug' = '
   const resultFile = path.join(dir, 'result.json');
   if (fs.existsSync(resultFile)) {
     const saved = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
+    touch(dir);
     return { ...saved, bin, cached: true, ms: Date.now() - t0 };
   }
   // built in a folder of its own, then moved into place whole: two windows or test files may compile the same code at
@@ -192,6 +203,7 @@ function compileJava(code: string, debug = false): CompileResult {
   const resultFile = path.join(dir, 'result.json');
   if (fs.existsSync(resultFile)) {
     const saved = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
+    touch(dir);
     return { ...saved, bin, cached: true, ms: Date.now() - t0 };
   }
   const work = `${dir}.${process.pid}.tmp`; // moved into place whole, as in compile()

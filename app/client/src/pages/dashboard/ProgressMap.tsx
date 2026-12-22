@@ -1,6 +1,6 @@
 // The progress map (one tile per taxonomy topic, in its group's stage) and the selected topic's detail.
 import { useState } from 'react';
-import { Button, HoverCard, Level, topicName } from '../../ui';
+import { Button, Chip, HoverCard, Level, topicName } from '../../ui';
 import { Clock, Play } from '../../ui/icons';
 import { ago, dm, Legend, localDay, mBin, plural, Ring, type Stats, type TopicRow } from './heat';
 
@@ -114,7 +114,7 @@ function TopicDetail({ t, stats, today, showPractise, off, onPractise, onOpen }:
               <li key={p.id}>
                 <button type="button" className="tp-row" data-tip={`Open ${p.title}`} onClick={() => onOpen(p.id)}>
                   <i className={`glyph glyph-${p.status}`} role="img" aria-label={p.status} />
-                  <span className="t-title">{p.title}</span><Level n={p.level} />
+                  <span className="t-title">{p.title}{p.set && <> <Chip className="chip-weekly">Weekly</Chip></>}</span><Level n={p.level} />
                   <span className="num" data-tip={p.score === null ? 'no score yet' : `score ${p.score}`}>{p.score === null ? '–' : p.score}</span>
                 </button>
               </li>

@@ -3,7 +3,11 @@
     "allow": ["Bash(gym *)", "Bash(bin/gym *)", "Bash(./bin/gym *)", "Bash(graphify *)", "Edit(/problems/**)", "Edit(/learnings.md)", "Edit(/student.md)", "Edit(/notes/**)", "Edit(/advice/**)", "Edit(/visuals/**)"],
     "deny": ["Edit(/workspace/**)", "Edit(/data/**)", "Edit(/chats/**)"]
   },
-  "skillOverrides": { "auto-mode-setup": "off" },
+  "skillOverrides": { "auto-mode-setup": "off", "graphify": "off" },
+  "disableBundledSkills": true,
+  "claudeMdExcludes": ["**/.claude/CLAUDE.md"],
+  "promptCacheTtl": "1h",
+  "autoCompactWindow": 200000,
   "tui": "fullscreen",
   "viewMode": "focus",
   "hooks": {

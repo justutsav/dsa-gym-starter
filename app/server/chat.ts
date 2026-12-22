@@ -5,9 +5,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { listAdvice } from '../shared/advice';
+import { AGENTS } from '../shared/agent';
+import { chatBefore, chatMark, logAnswer, logQuestion } from '../shared/chats';
 import { imageExt } from '../shared/notes';
-import { GYM_DIR, P, loadCoachState, loadConfig } from '../shared/store';
-import { type ChatItem, NO_WIDTH, READERS, type Reader } from '../shared/transcript';
+import { recordFile } from '../shared/opencode';
+import { GYM_DIR, P, loadCoachState, loadConfig, loadState } from '../shared/store';
+import { type ChatItem, NO_WIDTH, READERS, type Reader, asTyped, cleanUser } from '../shared/transcript';
 import { listVisuals } from '../shared/visuals';
 
 export const CHAT_MAX = 12000; // characters of one message: a whole solution file with room to spare
@@ -42,9 +45,9 @@ function transcriptFile(): string | null {
   return file;
 }
 
-// ---- Codex and Gemini CLI: no hook names their file, so it is looked for where each keeps its conversations ----
-// (measured on Codex CLI 0.162.1; read from the code of Gemini CLI 0.73.0). It is the newest file of this gym folder
-// written since the coach started: each start of these two is a new conversation. The conversation before it can still
+// ---- Codex, Gemini CLI, Antigravity CLI: no hook names their file, so it is looked for where each keeps its conversations ----
+// (measured on Codex CLI 0.162.1; read from the code of Gemini CLI 0.73.0; Antigravity CLI: antigravityReader). It is the newest
+// file of this gym folder written since the coach started: each start of these is a new conversation. The conversation before it can still
 // get a last line as its program ends, so an older file counts only when it is written to later than that (/resume).
 let sessionAt = 0;
 let looked = { at: 0, agent: '', file: null as string | null };
@@ -52,6 +55,7 @@ let looked = { at: 0, agent: '', file: null as string | null };
 export function chatSessionStart(ms = Date.now()): void {
   sessionAt = ms;
   looked = { at: 0, agent: '', file: null };
+  cur = null; // OpenCode's record keeps its name and begins again: it must be read from its first line
 }
 
 /** The agents that take a pasted image path (measured: Claude Code 2.1.347, Codex CLI 0.162.1). */
@@ -128,15 +132,33 @@ function geminiFiles(): string[] {
   }
 }
 
+const FILES: Record<string, () => string[]> = { codex: codexFiles, gemini: geminiFiles, antigravity: antigravityFiles };
+/** Antigravity CLI keeps a line for each message he sent, with its folder, time and conversation. */
+function antigravityFiles(): string[] {
+  const root = process.env.GYM_ANTIGRAVITY_DIR || path.join(os.homedir(), '.gemini', 'antigravity-cli'); // the variable: for tests
+  try {
+    const gym = gymPaths();
+    for (const line of fs.readFileSync(path.join(root, 'history.jsonl'), 'utf8').trimEnd().split('\n').slice(-200).reverse()) {
+      const o = JSON.parse(line);
+      if (Number(o.timestamp) < sessionAt) break;
+      if (gym.includes(o.workspace) && /^[\w-]+$/.test(o.conversationId ?? '')) return [path.join(root, 'brain', o.conversationId, '.system_generated', 'logs', 'transcript_full.jsonl')];
+    }
+  } catch {
+    /* none yet, or a line still being written: the next look reads it */
+  }
+  return [];
+}
+
 /** The file that holds the coach's conversation, or null. Looked for at most every 2 s (the poll asks 4 times a second). */
 function conversationFile(): { agent: string; file: string | null } {
   if (Date.now() - looked.at < 2000) return looked;
   const agent = chatAgent();
   let file: string | null = null;
   if (agent === 'claude') file = transcriptFile();
-  else if (agent === 'codex' || agent === 'gemini') {
+  else if (agent === 'opencode') file = recordFile();
+  else if (agent in FILES) {
     let newest = 0;
-    for (const f of agent === 'codex' ? codexFiles() : geminiFiles()) {
+    for (const f of FILES[agent]()) {
       try {
         const { mtimeMs: at, birthtimeMs: born } = fs.statSync(f);
         if (at >= newest && at >= sessionAt + (born < sessionAt ? 5000 : 0)) {
@@ -148,8 +170,8 @@ function conversationFile(): { agent: string; file: string | null } {
       }
     }
   }
-  // Claude Code's file is named by its hooks the moment it exists: never wait 2 s to see it
-  looked = { at: agent === 'claude' ? 0 : Date.now(), agent, file };
+  // Claude Code's file is named by its hooks the moment it exists, OpenCode's is ours: never wait 2 s to see them
+  looked = { at: agent in FILES ? Date.now() : 0, agent, file };
   return looked;
 }
 
@@ -238,10 +260,42 @@ export function chatBusy(): boolean | undefined {
   }
 }
 
+// ---- one chat, whatever runs it ----
+let logged = { file: '', ids: new Set<string>() };
+/** Claude Code's and OpenCode's hooks write the day's log (gym context, gym coach-idle). The other agents have none, so each message
+ *  and each finished answer of theirs since the coach started is written from their conversation file, once. */
+export function chatLog(): void {
+  if (!(chatAgent() in FILES)) return;
+  const items = sync();
+  if (!cur) return;
+  if (logged.file !== cur.file) logged = { file: cur.file, ids: new Set() };
+  for (const it of items) {
+    if (logged.ids.has(it.id)) continue;
+    if (it.role === 'coach' && !it.done) return; // its turn is still running
+    logged.ids.add(it.id);
+    if (Date.parse(it.at) < sessionAt) continue; // an old conversation he opened again
+    if (it.role === 'you') logQuestion(asTyped(it), loadState().currentProblem ?? null, new Date(it.at));
+    else if (it.role === 'coach') logAnswer(it.text, new Date(it.at));
+  }
+}
+
+/** What his chat of today held before this agent's conversation began, from the day's log (markChat in shared/chats.ts). */
+function earlier(): ChatItem[] {
+  const m = chatMark();
+  const items = chatBefore(m).flatMap((e, i): ChatItem[] => {
+    const id = `log-${e.day}-${m!.since + i}`;
+    const at = new Date(`${e.day}T${e.time}:00`).toISOString();
+    const { text, kind } = cleanUser(e.q);
+    return [...(text || kind ? [{ id, role: 'you' as const, at, text, ...(kind && { kind }) }] : []), ...(e.a ? [{ id: `${id}-a`, role: 'coach' as const, at, text: e.a, done: true }] : [])];
+  });
+  if (items.length && m!.from) items.push({ id: `log-${m!.n}-from`, role: 'note', at: items[items.length - 1].at, text: `${AGENTS.find((a) => a.id === m!.agent)?.name ?? 'Another program'} answers from here. It knows how the chat above ended.` });
+  return items;
+}
+
 /** What the chat view shows. `supported` false: this agent's conversations cannot be read yet, the view says so. */
 export function chatPayload(all = false) {
   const agent = chatAgent();
-  const items = sync();
+  const items = [...earlier(), ...sync()];
   const from = all ? 0 : Math.max(0, items.length - PAGE);
   return { agent, supported: !!READERS[agent], images: takesImages(), items: items.slice(from), earlier: from, cards: items.length ? cardsSince(Date.parse(items[from].at)) : [] };
 }

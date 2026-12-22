@@ -6,15 +6,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { compile, runBinary, outputsMatch } from './judge';
 import { parseNotes } from './notes';
-import { Meta, P, PROBLEM_ID, allTopics, isoLocal, listTests, loadConfig, loadMeta, loadTaxonomy, writeJson } from './store';
+import { Meta, P, PROBLEM_ID, allTopics, asLang, isoLocal, listTests, loadConfig, loadMeta, loadTaxonomy, plantedBug, starterFile, writeJson } from './store';
+import { checkSetKey } from './weekly';
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
-export function newProblem(slug: string, topic: string, level: number): string {
+export function newProblem(slug: string, topic: string, level: number, set?: string): string {
   if (!SLUG.test(slug)) throw new Error(`slug must be lower-case words joined by dashes, got "${slug}"`);
   const topics = allTopics(loadTaxonomy());
   if (!topics.includes(topic)) throw new Error(`unknown topic "${topic}". Run \`gym tags\` for the list.`);
   if (!Number.isInteger(level) || level < 1 || level > 5) throw new Error('level must be an integer 1-5');
+  if (set !== undefined) checkSetKey(set);
 
   fs.mkdirSync(P.problems(), { recursive: true });
   const existing = fs.readdirSync(P.problems()).filter((x) => PROBLEM_ID.test(x));
@@ -38,6 +40,7 @@ export function newProblem(slug: string, topic: string, level: number): string {
     why: '',
     createdAt: isoLocal(),
     status: 'draft',
+    ...(set ? { set } : {}),
   };
   writeJson(path.join(dir, 'meta.json'), meta);
   fs.writeFileSync(
@@ -187,6 +190,30 @@ export async function buildProblem(id: string): Promise<BuildReport> {
     }
     if (!failed.length) fail('naive.cpp passes every test, so the constraints do not force the intended technique. Add larger tests.');
     log.push(`naive.cpp: fails on ${failed.length} tests: ${failed.join(', ')}`);
+  }
+
+  // 6b. a fix-the-bug problem (weekly set): the code he starts from (starter.cpp, starter.java for a Java coder) compiles
+  // without a warning (a warning would point at the bug), fails at least one test and passes at least one (the bug
+  // hides behind a case, so he has to find it)
+  const starters = (['cpp', 'java'] as const).filter((lang) => fs.existsSync(starterFile(id, lang)));
+  if (starters.length && !plantedBug(id)) fail('missing ref/bug.md: the line of the planted bug, what is wrong, the fix (for you only)');
+  if (!starters.length && plantedBug(id)) fail('ref/bug.md names a planted bug, but there is no starter.cpp or starter.java for him to start from');
+  const his = asLang(cfg.language); // with no code yet his editor opens in this language
+  if (starters.length && !starters.includes(his)) fail(`he codes in ${his === 'java' ? 'Java' : 'C++'}: write the buggy program as starter.${his}, or his editor opens on an empty one`);
+  for (const lang of starters) {
+    const file = starterFile(id, lang);
+    const name = path.basename(file);
+    const c = compile(fs.readFileSync(file, 'utf8'), 'release', lang);
+    if (!c.ok) fail(`${name} does not compile:\n${c.stderr}`);
+    if (c.diagnostics.length) fail(`${name} compiles with warnings (none allowed: a warning points at the bug):\n${c.stderr}`);
+    const failed: string[] = [];
+    for (const t of tests) {
+      const r = await runBinary(c.bin, inputs.get(t.name)!, limits);
+      if (r.status !== 'ok' || !outputsMatch(expected.get(t.name)!, r.stdout, meta.checker)) failed.push(t.name);
+    }
+    if (!failed.length) fail(`${name} passes every test: the planted bug changes nothing the tests check`);
+    if (failed.length === tests.length) fail(`${name} fails every test: the bug must hide behind some cases, so he has to find it`);
+    log.push(`${name}: fails ${failed.length} of ${tests.length} tests: ${failed.join(', ')}`);
   }
 
   // 7. coverage and speed

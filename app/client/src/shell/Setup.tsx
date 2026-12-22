@@ -7,20 +7,39 @@
 import { useEffect, useState } from 'react';
 import type React from 'react';
 import { api } from '../api';
-import { Button, Chip, IconButton, PlatformIcon, Tabs, toast } from '../ui';
-import { ArrowRight, AtSign, BotMessageSquare, Check, ChevronDown, ChevronLeft, CircleAlert, CircleCheck, Code, Copy, Lock, Smartphone, Trash2, UserRound, type LucideIcon } from '../ui/icons';
+import { Button, Chip, IconButton, PlatformIcon, Switch, Tabs, toast } from '../ui';
+import { ArrowRight, AtSign, BotMessageSquare, Check, ChevronRight, ChevronLeft, CircleAlert, CircleCheck, Code, Copy, Lock, Smartphone, Trash2, UserRound, type LucideIcon } from '../ui/icons';
 import { Extensions } from './Extensions';
 import { MARK } from './Mark';
 import { PhoneApp } from './PhoneApp';
 import './setup.css';
 
+export const CLAUDE_MODELS = ['fable', 'opus', 'sonnet', 'haiku']; // both as shared/openrouter.ts
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
 export interface SetupInfo {
-  done: boolean; name: string; language: string; agent: string; agentCommand: string;
+  done: boolean; name: string; language: string; agent: string; agentCommand: string; opencodeModel: string;
   languages: { id: string; name: string; installed: boolean; install: string }[];
   platforms: { id: string; name: string; handle: string }[];
   agents: { id: string; name: string; installed: boolean | null; install: string | null; note: string | null }[];
-  openrouter: { set: boolean; hint: string }; openrouterModel: string;
+  openrouter: { set: boolean; hint: string; claude: boolean; on: boolean }; openrouterModel: string; coachEffort: string;
   phoneUrl: string | null; phoneFiles: { version: string; apk: string; ipa: string };
+}
+
+/** One row of choices, one picked; '' is Claude Code's default. */
+function PickRow({ name, label, value, items, onPick }: { name: string; label: string; value: string; items: string[]; onPick(v: string): void }) {
+  return (
+    <div className="setup-pick">
+      <span className="field-label">{label}</span>
+      <div className="setup-models" role="radiogroup" aria-label={label}>
+        {['', ...items].map((m) => (
+          <label key={m} className={`setup-model${value === m ? ' is-on' : ''}`}>
+            <input type="radio" name={name} value={m} checked={value === m} onChange={() => onPick(m)} />{m ? m[0].toUpperCase() + m.slice(1) : 'Default'}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function Copyable({ text }: { text: string }) {
@@ -51,29 +70,35 @@ function sectionOf(message: string, info: SetupInfo): Sec {
   return 'coach'; // the agent, its command, the OpenRouter key and model
 }
 
-/** The form. `first`: the first-run steps (Back, Next or Skip, Start); otherwise the Settings dialog's tabs (Save and Cancel). */
-export function SetupForm({ info, first, onSaved, onCancel }: { info: SetupInfo; first?: boolean; onSaved(info: SetupInfo): void; onCancel?(): void }) {
+/** The form. `first`: the first-run steps (Back, Next or Skip, Start); otherwise the Settings dialog's tabs (Save and Cancel), open on `start`. */
+export function SetupForm({ info, first, start = 'you', onSaved, onCancel }: { info: SetupInfo; first?: boolean; start?: Sec; onSaved(info: SetupInfo): void; onCancel?(): void }) {
   const [name, setName] = useState(info.name);
   const [language, setLanguage] = useState(info.language);
   const [handles, setHandles] = useState(() => Object.fromEntries(info.platforms.map((p) => [p.id, p.handle])));
   // the first run starts on an agent this computer has, when there is one
   const [agent, setAgent] = useState(() => (first && info.agents.find((a) => a.id === info.agent)?.installed === false && info.agents.find((a) => a.installed)?.id) || info.agent);
   const [command, setCommand] = useState(info.agentCommand);
+  const [ocModel, setOcModel] = useState(info.opencodeModel);
   const [orKey, setOrKey] = useState('');
   const [orRemove, setOrRemove] = useState(false);
+  const [keyOn, setKeyOn] = useState(info.openrouter.on);
   const [orModel, setOrModel] = useState(info.openrouterModel);
+  const [effort, setEffort] = useState(info.coachEffort);
+  const claudeKey = orKey.trim() ? orKey.trim().startsWith('sk-ant-') : info.openrouter.claude && !orRemove;
+  // a model of the other kind of key is not carried over
+  const model = (claudeKey ? orModel.includes('/') : CLAUDE_MODELS.includes(orModel)) ? '' : orModel;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // the dialog shows the handles under the name; the first run asks for them one step at a time and ends on Extras
   const secs = SECTIONS.filter((s) => first || s.id === 'you' || s.id === 'coach');
-  const [sec, setSec] = useState<Sec>('you');
+  const [sec, setSec] = useState<Sec>(start);
   const at = secs.findIndex((s) => s.id === sec);
   const last = at === secs.length - 1;
 
   const save = () => {
     setBusy(true);
     setError('');
-    api<SetupInfo>('POST', 'setup', { name, language, platforms: handles, agent, agentCommand: command, openrouterKey: orKey, openrouterRemove: orRemove, openrouterModel: orModel }).then(
+    api<SetupInfo>('POST', 'setup', { name, language, platforms: handles, agent, agentCommand: command, opencodeModel: ocModel, openrouterKey: orKey, openrouterRemove: orRemove, openrouterModel: model, coachEffort: effort, keyOn }).then(
       (saved) => { setBusy(false); setOrKey(''); setOrRemove(false); onSaved(saved); },
       (err) => { setBusy(false); setError(err.message); const s = sectionOf(err.message, info); setSec(!first && s === 'handles' ? 'you' : s); },
     );
@@ -173,6 +198,16 @@ export function SetupForm({ info, first, onSaved, onCancel }: { info: SetupInfo;
           {picked?.installed === false && picked.install && (
             <div className="setup-agent-detail" data-detail="install"><span className="field-label">Install {picked.name} first, in a terminal:</span><Copyable text={picked.install} /></div>
           )}
+          {agent === 'opencode' && picked?.installed !== false && (
+            <details className="setup-or" data-section="opencode-model" open={!!info.opencodeModel || undefined}>
+              <summary><ChevronRight className="fold-arrow" aria-hidden="true" />Model<span className="setup-soft">its free ones, unless you name another</span></summary>
+              <div className="setup-or-body">
+                <input className="field setup-other" name="opencode-model" value={ocModel} placeholder="For example: anthropic/claude-sonnet-5-5" maxLength={110} spellCheck={false} autoComplete="off"
+                  aria-label="OpenCode model" onChange={(e) => setOcModel(e.target.value)} />
+                <span className="setup-soft">From a provider you connected in OpenCode, or openrouter/… with an OpenRouter key saved below.</span>
+              </div>
+            </details>
+          )}
           {agent === 'other' && (
             <label className="setup-agent-detail field-stack">
               <span className="field-label">Command</span>
@@ -182,25 +217,33 @@ export function SetupForm({ info, first, onSaved, onCancel }: { info: SetupInfo;
           )}
 
           <details className="setup-or" data-section="openrouter" open={info.openrouter.set || undefined}>
-            <summary><ChevronDown className="fold-arrow" aria-hidden="true" />OpenRouter key<span className="setup-soft">optional</span>{info.openrouter.set && <Lock className="setup-or-lock" aria-label="A key is saved" />}</summary>
+            <summary><ChevronRight className="fold-arrow" aria-hidden="true" />API key<span className="setup-soft">optional</span>{info.openrouter.set && <Lock className="setup-or-lock" aria-label="A key is saved" />}</summary>
             <div className="setup-or-body">
-              <span className="setup-soft setup-note">Claude Code and Codex then run on OpenRouter, billed to this key. Antigravity CLI and Gemini CLI cannot use it.</span>
+              <span className="setup-soft setup-note">With a Claude key, the coach is billed to it (a plan's monthly API credit counts) and its chat goes along to that account; the Claude tabs stay on your plan. With an OpenRouter key, Claude Code and Codex run there, and OpenCode for a model that starts with openrouter/. Switch the key off to go back to your login: it stays saved.</span>
               {info.openrouter.set && !orRemove ? (
                 <div className="setup-key-saved">
                   <Lock aria-hidden="true" /><span>Key saved, ends in <code>{info.openrouter.hint}</code>. Paste a new one below to replace it.</span>
+                  <Switch checked={keyOn} onChange={setKeyOn} tip="Off: the key stays saved, and the coach runs on your own login">Use it</Switch>
                   <IconButton icon={Trash2} label="Remove the key" size="sm" data-action="openrouter-remove" onClick={() => { setOrRemove(true); setOrKey(''); }} />
                 </div>
               ) : orRemove ? (
                 <div className="setup-key-saved"><span>The key will be deleted when you save.</span><Button onClick={() => setOrRemove(false)}>Keep it</Button></div>
               ) : null}
               {!orRemove && (
-                <input className="field" type="password" name="openrouter-key" value={orKey} placeholder={info.openrouter.set ? 'New key (optional)' : 'sk-or-… (optional)'}
-                  autoComplete="off" spellCheck={false} aria-label="OpenRouter API key" onChange={(e) => setOrKey(e.target.value)} />
+                <input className="field" type="password" name="openrouter-key" value={orKey} placeholder={info.openrouter.set ? 'New key (optional)' : 'sk-ant-… or sk-or-… (optional)'}
+                  autoComplete="off" spellCheck={false} aria-label="API key" onChange={(e) => setOrKey(e.target.value)} />
               )}
-              <input className="field" name="openrouter-model" value={orModel} maxLength={110} spellCheck={false} autoComplete="off" aria-label="OpenRouter model"
-                placeholder="Model, blank for the default (e.g. ~anthropic/claude-sonnet-latest)" onChange={(e) => setOrModel(e.target.value)} />
+              {claudeKey ? (
+                <>
+                  <PickRow name="claude-model" label="Model" value={model} items={CLAUDE_MODELS} onPick={setOrModel} />
+                  <PickRow name="claude-effort" label="Effort" value={effort} items={EFFORTS} onPick={setEffort} />
+                </>
+              ) : (
+                <input className="field" name="openrouter-model" value={model} maxLength={110} spellCheck={false} autoComplete="off" aria-label="OpenRouter model"
+                  placeholder="Model, blank for the default (e.g. ~anthropic/claude-sonnet-latest)" onChange={(e) => setOrModel(e.target.value)} />
+              )}
               <span className="setup-soft setup-note">
-                Get a key at <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">openrouter.ai/settings/keys</a>. It is kept in a file only
+                Get a key at <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">platform.claude.com</a> or <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">openrouter.ai/settings/keys</a>. It is kept in a file only
                 your user can read, outside the gym folder, and is never shown again.
               </span>
             </div>

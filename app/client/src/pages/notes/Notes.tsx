@@ -67,6 +67,8 @@ export function Notes({ dataVersion }: { dataVersion: number }) {
   const [loadError, setLoadError] = useState('');
   const [openIds, setOpenIds] = useStored<string[] | null>('notes.open', null, (v) => v === null || (Array.isArray(v) && v.every((x) => typeof x === 'string'))); // null: every topic open, nothing deeper
   const [sel, setSel] = useStored<string | null>('notes.sel', null, isStringOrNull);
+  const [rows, setRows] = useStored<string[]>('notes.kids', [], (v) => Array.isArray(v) && v.every((x) => typeof x === 'string')); // the branches open in place in the note panel, by id
+  const cameFrom = useRef<Record<string, string>>({}); // a page -> the page whose row he opened it from: Back comes out there
   const [mode, setMode] = useStored<'graph' | 'outline'>('notes.mode', 'graph', (v) => v === 'graph' || v === 'outline');
   const [dir, setDir] = useStored<'lr' | 'tb'>('notes.dir', 'lr', (v) => v === 'lr' || v === 'tb'); // the graph grows left to right, or top down with notes/ on top
   const [q, setQ] = useState('');
@@ -166,6 +168,7 @@ export function Notes({ dataVersion }: { dataVersion: number }) {
   const node = edit ? findNode(topics, edit.id ?? draftId) : findNode(topics, sel) ?? topics[0] ?? null;
   const lit = useMemo(() => new Set([...ancestors(node), ...(node ? [node] : [])].map((n) => n.id)), [node]);
   const trail = node ? ancestors(node).map((n) => n.title) : [];
+  const back = node && (ancestors(node).find((a) => a.id === cameFrom.current[node.id]) ?? node.parent); // a row inside an open row skips a level
   const fileOf = (topic: string) => files?.find((f) => f.topic === topic) ?? null;
 
   const setOpen = (change: (s: Set<string>) => void) => setOpenIds((prev) => {
@@ -252,13 +255,14 @@ export function Notes({ dataVersion }: { dataVersion: number }) {
     setSel(u.select);
     toast({ message: <>Undone: {u.what}</>, timeout: 4000 });
   };
-  const mutate = async (what: string, n: TNode, change: (doc: NoteDoc) => NoteDoc) => {
+  /** `page`: where Ctrl+Z goes back to, when the change was made in a row open on another node's page. */
+  const mutate = async (what: string, n: TNode, change: (doc: NoteDoc) => NoteDoc, page = n) => {
     const f = fileOf(n.topic), topic = n.topic;
     if (!f) return;
     const next = change(f.doc);
     if (asText(next) === asText(f.doc)) return; // the first branch moved up: nothing to save, nothing to undo
     try {
-      await commit(what, n.id, [[topic, next]]);
+      await commit(what, page.id, [[topic, next]]);
     } catch (e: any) {
       toast({ tone: 'error', message: <>Could not save <code>notes/{topic}.md</code>: {e.message}</> });
       await load();
@@ -324,6 +328,7 @@ export function Notes({ dataVersion }: { dataVersion: number }) {
       if (mine) mine.close = close;
       return;
     }
+    const page = findNode(base, sel) ?? base[0], inRow = !!target && ancestors(target).some((a) => a.id === page?.id); // opened from a row of that page: he goes back there
     patch({ saving: true });
     try {
       await put(e.topic, doc, e.base);
@@ -336,10 +341,11 @@ export function Notes({ dataVersion }: { dataVersion: number }) {
     const saved = walk(buildTree([{ topic: e.topic, doc, version: '' }], problems)).find((n) => n.path.join() === path.join());
     if (saved && e.id && saved.id !== e.id) setOpenIds((prev) => prev && prev.map((id) => (id === e.id || id.startsWith(`${e.id}/`) ? saved.id + id.slice(e.id!.length) : id)));
     if (saved) setOpen((s) => ancestors(saved).forEach((a) => s.add(a.id))); // the saved branch stays in sight
-    setSel(saved?.id ?? e.topic);
+    setSel(inRow ? page.id : saved?.id ?? e.topic);
+    if (inRow && saved) setRows((o) => [...o.filter((id) => id !== e.id), saved.id]);
     setEdit(null);
     // a saved branch or edit is one step for Ctrl+Z too ("you didn't gave me ctrl+z", 2026-12-11: he had added a branch)
-    remember(e.id === null ? `added ${title}` : `edited ${title}`, e.id ?? e.parentId ?? e.topic, [[e.topic, f?.doc ?? null]], await load());
+    remember(e.id === null ? `added ${title}` : `edited ${title}`, inRow ? page.id : e.id ?? e.parentId ?? e.topic, [[e.topic, f?.doc ?? null]], await load());
   };
   const cancel = async () => {
     const e = editRef.current;
@@ -364,7 +370,7 @@ export function Notes({ dataVersion }: { dataVersion: number }) {
     return { ...e, id: null, parentId: parent?.id ?? e.topic, index: e.path[e.path.length - 1] ?? 0, origTitle: '', origBody: '', theirs: null };
   });
 
-  const remove = async (n: TNode) => {
+  const remove = async (n: TNode, page = n) => {
     if (!leave()) return;
     const count = walk([n]).length - 1;
     const what = count ? ` and ${count} branch${count === 1 ? '' : 'es'} under it` : '';
@@ -375,12 +381,12 @@ export function Notes({ dataVersion }: { dataVersion: number }) {
       return;
     }
     if (!await confirmDialog({ title: `Delete "${n.title}"?`, body: <>Removes the branch{what} from <code>notes/{n.topic}.md</code>.</>, confirmLabel: 'Delete', danger: true })) return;
-    await mutate(`deleted ${n.title}`, n, (doc) => editDoc(doc, n.path, (l, i) => l.splice(i, 1)));
-    setSel(n.parent!.id);
+    await mutate(`deleted ${n.title}`, n, (doc) => editDoc(doc, n.path, (l, i) => l.splice(i, 1)), page);
+    setSel(page === n ? n.parent!.id : page.id);
   };
-  const move = (n: TNode, d: -1 | 1) => leave() && mutate(`moved ${n.title} ${d < 0 ? 'up' : 'down'}`, n, (doc) => editDoc(doc, n.path, (l, i) => {
+  const move = (n: TNode, d: -1 | 1, page = n) => leave() && mutate(`moved ${n.title} ${d < 0 ? 'up' : 'down'}`, n, (doc) => editDoc(doc, n.path, (l, i) => {
     if (i + d >= 0 && i + d < l.length) l.splice(i + d, 0, l.splice(i, 1)[0]);
-  }));
+  }), page);
 
   /** A node dropped on another in the graph: it hangs there with everything under it (`to` null: under `notes/`, as a
    *  topic of its own). Nothing is asked first; Ctrl+Z or the toast's Undo puts every file back as it was. */
@@ -453,6 +459,7 @@ export function Notes({ dataVersion }: { dataVersion: number }) {
       // keys act on the node with the focus ring (it becomes the selection), else on the selection
       const target = onNode ? findNode(tps, t.dataset.select!) : null;
       const n = target ?? latest.current.node;
+      const row = findNode(tps, t.closest<HTMLElement>('[data-kid]')?.dataset.kid ?? null) ?? n; // the panel: a branch's row with the focus is the node, and the page stays
       if (target && !lock && target.id !== latest.current.node?.id) a.select(target.id);
       const mod = e.ctrlKey || e.metaKey;
       let done = true;
@@ -472,13 +479,13 @@ export function Notes({ dataVersion }: { dataVersion: number }) {
       else if (e.key === 'f' || e.key === 'F') a.setZoom(null);
       else if (e.key === 'g' || e.key === 'o') a.setMode(e.key === 'g' ? 'graph' : 'outline');
       else if (['1', '2', '3', '4'].includes(e.key)) a.setDepth(DEPTHS[Number(e.key) - 1]);
-      else if (!n) done = false;
+      else if (!n || !row) done = false;
       else if (e.key === ' ' && (onNode || t === document.body)) a.toggle(n.id);
       else if (e.key === 'Enter' && !onNode && t === document.body) { if (!openSet.has(n.id)) a.toggle(n.id); }
-      else if (e.key === 'e' || e.key === 'E') a.startEdit(n);
-      else if (e.key === 'Delete') void a.remove(n);
+      else if (e.key === 'e' || e.key === 'E') a.startEdit(row);
+      else if (e.key === 'Delete') void a.remove(row, n);
       else if (e.key === 'Tab' && !e.shiftKey && onNode) a.addChild(n);
-      else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && n.depth > 0) void a.move(n, e.key === 'ArrowUp' ? -1 : 1);
+      else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && row.depth > 0) void a.move(row, e.key === 'ArrowUp' ? -1 : 1, n);
       else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown' || (latest.current.tb && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) && (onNode || t === document.body)) {
         // Up and Down step through the rows; top down each topic is a column, and Left and Right step from topic to topic
         const side = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
@@ -562,7 +569,9 @@ export function Notes({ dataVersion }: { dataVersion: number }) {
   ) : node ? (
     <NoteView node={node} trail={trail} onEdit={() => startEdit(node)} onAddChild={() => addChild(node)} onAddBelow={() => addBelow(node)}
       onMove={(d) => void move(node, d)} onOut={() => void relink(node.id, null)}
-      onBody={(body, what) => void mutate(what, node, (doc) => (node.depth === 0 ? { ...doc, body } : editDoc(doc, node.path, (l, i) => { l[i] = { ...l[i], body }; })))} onDelete={() => void remove(node)} onSelect={select} onWrite={startEdit} onAsk={() => void ask(node)} />
+      onBody={(n, body, what) => void mutate(what, n, (doc) => (n.depth === 0 ? { ...doc, body } : editDoc(doc, n.path, (l, i) => { l[i] = { ...l[i], body }; })), node)} onDelete={() => void remove(node)} onWrite={startEdit}
+      open={rows} onToggle={(id) => setRows((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]))}
+      back={back} onBack={() => select(back!.id)} onEnter={(id) => { cameFrom.current[id] = node.id; select(id); }} onAsk={() => void ask(node)} />
   ) : null;
   const found = matches ? walk(topics).filter((n) => `${n.title}\n${n.body}`.toLowerCase().includes(query)).length : 0;
 

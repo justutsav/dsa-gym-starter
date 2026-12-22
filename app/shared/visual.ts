@@ -12,14 +12,15 @@ import { z } from 'zod/v4';
 
 /** The fence's language: ```visual */
 export const VISUAL_LANG = 'visual';
-export const LIMITS = { cells: 64, gridRows: 24, bits: 32, steps: 40, caption: 110, title: 60, options: 5, bars: 6, question: 200, option: 80, why: 160, source: 20_000, treeNodes: 31, graphNodes: 12, graphEdges: 30, listNodes: 16, node: 8, stages: 10, stageProblems: 6, sceneSide: 40, sceneItems: 40, calls: 8, call: 44, linePoints: 12, lineSpans: 10, lineText: 24 };
+export const LIMITS = { cells: 64, gridRows: 24, bits: 32, steps: 60, caption: 110, title: 60, options: 5, bars: 6, question: 200, option: 80, why: 160, source: 20_000, treeNodes: 31, graphNodes: 12, graphEdges: 30, listNodes: 16, node: 8, stages: 10, stageProblems: 6, sceneSide: 40, sceneItems: 40, calls: 8, call: 44, linePoints: 12, lineSpans: 10, lineText: 24 };
 /** The lines of a Topic: how many, how long its bold words (the part before ": ") and the rest may be. Short on purpose
- *  (owner, 2026-12-16: "make sure that the coach don't write all the things in a large ass paragraph"). */
+ *  (owner, 2026-12-16: "make sure that the coach don't write all the things in a large ass paragraph"), with room for a whole sentence: clipped words taught a newcomer nothing (owner, 2026-12-17). */
 export const TOPIC: Record<'from' | 'why' | 'use' | 'skip' | 'cases' | 'inside' | 'cool' | 'path' | 'watch', { n: [number, number]; lead?: number; rest: number }> = {
-  from: { n: [1, 3], lead: 10, rest: 90 }, why: { n: [2, 2], lead: 26, rest: 70 }, use: { n: [2, 4], rest: 64 }, skip: { n: [1, 3], rest: 64 }, cases: { n: [3, 5], lead: 22, rest: 64 },
-  inside: { n: [1, 3], lead: 24, rest: 84 }, cool: { n: [1, 3], lead: 14, rest: 100 }, path: { n: [3, 7], rest: 30 }, watch: { n: [2, 4], lead: 22, rest: 84 },
+  from: { n: [1, 3], lead: 10, rest: 110 }, why: { n: [2, 2], lead: 26, rest: 120 }, use: { n: [2, 4], rest: 90 }, skip: { n: [1, 3], rest: 90 }, cases: { n: [3, 5], lead: 22, rest: 90 },
+  inside: { n: [1, 3], lead: 24, rest: 110 }, cool: { n: [1, 3], lead: 14, rest: 120 }, path: { n: [3, 7], rest: 30 }, watch: { n: [2, 4], lead: 22, rest: 110 },
 };
-export const TOPIC_WHAT = 80;
+export const TOPIC_WHAT = 100;
+export const TOPIC_PUZZLE = 170;
 /** "Undo: take it out after the call" as its bold words and the rest. */
 export const leadOf = (line: string): [string, string] => { const k = line.indexOf(': '); return k < 0 ? ['', line] : [line.slice(0, k), line.slice(k + 2)]; };
 /** A gym problem's id (= PROBLEM_ID in shared/store.ts, which needs node). */
@@ -136,10 +137,10 @@ const Roadmap = spec('Roadmap', 'A plan as a map: every stage is a stop on one w
   label: z.string().optional(),
 }));
 const picture = z.union([Arr.ref, Bits.ref, Grid.ref, Tree.ref, Graph.ref, List.ref, Scene.ref, NumberLine.ref, Calls.ref]);
-const Topic = spec('Topic', 'How a topic he has not met opens: eight small screens he clicks through, one question each. It is the whole drawing, nothing beside it. what: the topic in one plain sentence. from: where it comes from, a date and what happened ("1848: a chess puzzle asks for it"). why: what it costs without it and with it, the size first, the same thing counted both times ("2,097,150 letters: every word of 20 written out, then checked"). use / skip: when to reach for it, when not. cases: where it is used, a name and how ("Sudoku: fill a cell, erase it when stuck"). inside: what it uses internally (the call stack, a heap, hashing) and what that means for him. cool: things worth telling a friend, the number or the name first ("92: ways to place 8 queens"). path: what you will do together, in order, a few words each; the first one is what his button asks you for. watch: what usually goes wrong. Lines of from, why, cases, inside, cool and watch are "bold words: the rest". picture: one drawing of the idea, shown with why, of the very example why counts. inner: one drawing of what happens inside, on that example too. Only facts you are sure of: run a program for a count, and leave out a date or a name you would have to guess.', z.object({
+const Topic = spec('Topic', 'How a topic he has not met opens: eight small screens he clicks through, one question each. It is the whole drawing, nothing beside it. Write it for someone who has never heard of the topic, in whole, friendly sentences, the way you would tell a friend; never clipped notes. what: the topic in one plain sentence. from: where it comes from, a date and what happened ("1848: a chess puzzle asks for it"). why: puzzle first: the small question the whole screen is about, with its rule and one thing that passes and one that fails, so that he could try it by hand. Then what that puzzle costs without the topic and with it, the size first, the same thing counted both times ("2,097,150 letters written: You finish every word, then check it."). use / skip: when to reach for it, when not. cases: where it is used, a name and how ("Sudoku: fill a cell, erase it when stuck"). inside: what it uses internally (the call stack, a heap, hashing) and what that means for him. cool: things worth telling a friend, the number or the name first ("92: ways to place 8 queens"). path: what you will do together, in order, a few words each; the first one is what his button asks you for. watch: what usually goes wrong. Lines of from, why, cases, inside, cool and watch are "bold words: the rest". picture: one drawing of the idea, shown with why: the same puzzle, small enough to see whole, its label saying what one circle or box stands for. inner: one drawing of what happens inside, on that example too. Only facts you are sure of: run a program for a count, and leave out a date or a name you would have to guess.', z.object({
   what: z.string(),
   from: z.array(z.string()),
-  why: z.object({ without: z.string(), with: z.string() }),
+  why: z.object({ puzzle: z.string().optional(), without: z.string(), with: z.string() }), // optional: an opening written before 2026-12-17 still draws, checkTaste asks for it
   use: z.array(z.string()),
   skip: z.array(z.string()),
   cases: z.array(z.string()),
@@ -479,6 +480,7 @@ export function checkVisual(source: string): string[] {
           else if (t.length > most) bad(`${name} is ${t.length} characters: at most ${most}, one short line ("${t.slice(0, 40)}...")`);
         };
         line('what', p.what, TOPIC_WHAT);
+        if (p.why?.puzzle !== undefined) line('why, puzzle', p.why.puzzle, TOPIC_PUZZLE);
         for (const [name, { n: [lo, hi], lead, rest }] of Object.entries(TOPIC)) {
           const lines = (name === 'why' ? [p.why?.without, p.why?.with] : p[name] ?? []) as unknown[];
           if (lines.length < lo || lines.length > hi) bad(`${name} has ${lines.length} line${lines.length === 1 ? '' : 's'}: from ${lo} to ${hi}`);
@@ -536,6 +538,7 @@ export function checkTaste(source: string): string[] {
     const p = v.props;
     if (v.typeName === 'Compare' && /master|score|progress/i.test(`${p.unit ?? ''} ${p.note ?? ''}`)) out.push('Compare: his mastery and scores are on the Dashboard already. For where he stands and what comes next, draw a Roadmap');
     if (v.typeName === 'Steps' && (p.steps as El[])?.every((s) => (s?.props?.show as El[])?.every((c) => c?.typeName === 'Vars'))) out.push('Steps: every step shows only Vars, rows of words in boxes. A plan is a Roadmap; an algorithm needs the thing it works on (Arr, NumberLine, Grid, Tree, Graph, List, Scene, Calls)');
+    if (v.typeName === 'Topic' && !(p.why as Record<string, string>)?.puzzle) out.push('Topic: why has no puzzle. Two counts mean nothing to someone who was never told the question: why = {puzzle: "the question and its rule", without: ..., with: ...}');
     for (const [name, x] of Object.entries(p)) if (!(v.typeName === 'Stage' && name === 'problems')) walk(x);
   };
   walk(parser.parse(source).root);
@@ -596,18 +599,18 @@ t = Tree([0, 1, 2, 3, 4], [[1, 2], [3], [], [4]], {start: 0}, null, null, "the B
   {
     name: 'How a new topic opens (backtracking)',
     source: `root = Visual("Backtracking", [t])
-t = Topic("Try a choice, go deeper, take it back when it fails.", from, why, use, skip, cases, inside, cool, path, watch, tries, calls)
-from = ["1848: A chess puzzle asks for 8 queens on one board, none attacking another", "1950s: The mathematician D. H. Lehmer gives the method its name, backtrack"]
-why = {without: "2,097,150 letters: every word of 20 written out, then checked", with: "57,310 letters: a word stops at its first bb (both computed)"}
-use = ["You need all of them: every subset, order or path", "The answer is built one choice at a time", "A bad start shows early, so you can drop it"]
-skip = ["You only need a count or one best value: often DP", "Nothing can be dropped early and n is large"]
-cases = ["Sudoku: fill a cell, go on, erase it when stuck", "Mazes: walk in, turn round at a dead end", "Regex: try one way to match, then the next", "Timetables: place a class, move it when it clashes"]
-inside = ["The call stack: each call remembers which choice it was on", "One shared list: what a call adds, it must take out again", "Little memory: only the path you are on is kept, never the whole tree"]
-cool = ["92: ways to place the 8 queens, all found by this method (computed)", "27 minutes: in 2019 one regex that backtracked too much took Cloudflare down"]
+t = Topic("Make a choice and go on. If it goes wrong, undo that one choice and try the next.", from, why, use, skip, cases, inside, cool, path, watch, tries, calls)
+from = ["1848: A chess puzzle asks: can 8 queens share one board so that no queen attacks another?", "1950s: The mathematician D. H. Lehmer gives this way of searching its name: backtrack."]
+why = {puzzle: "Find every 20-letter word made of only a and b. One rule: two b's may never stand side by side. So abab is fine, and abba is out.", without: "2,097,150 letters written: You finish every word, then check it. Even a word that starts with bb gets its other 18 letters first.", with: "57,310 letters written: The moment you see bb, you stop. Rub out that last b and try the next word. (Both computed.)"}
+use = ["The question wants all of them: every subset, every order, every path.", "You build the answer one choice at a time, like the letters of a word.", "You can tell early that a start is bad, so you never finish it."]
+skip = ["You only need how many there are, or the best one. DP is often faster.", "You can never tell early, and the input is big. You would still try everything."]
+cases = ["Sudoku: Write a number in a cell and go on. When you get stuck, erase it and try another.", "Mazes: Walk until you hit a dead end, then go back to the last fork.", "Regex: Try one way to match the text. If it fails, go back and try the next way.", "Timetables: Place a class. If it clashes with another one, move it."]
+inside = ["The call stack: Every letter you add is one more function call. Each call remembers which letter it tried.", "One shared word: All the calls write on the same word, so each one must rub out the letter it added.", "Little memory: You only keep the word you are on now, never the whole tree."]
+cool = ["92: That is how many ways 8 queens fit on the board. Backtracking finds them all. (Computed.)", "27 minutes: In 2019, one regex that backtracked far too much took Cloudflare down, and many websites with it."]
 path = ["The template", "Watch it run", "Subsets", "Permutations", "N-Queens"]
-watch = ["The undo: forget it and one choice leaks into the next", "The base case: save a copy of the list there, then return", "Where the loop starts: at 0 you get the same set twice"]
-tries = Tree(["start", "a", "b", "aa", "ab", "ba", "bb"], [[1, 2], [3, 4], [5, 6]], null, {good: [3, 4, 5], bad: [6]}, null, "words of a and b, bb not allowed")
-calls = Calls(["go(cur=[])", "go(cur=[a])", "go(cur=[a, b])"], "three calls open, one list")`,
+watch = ["The undo: Forget to take your choice back, and it leaks into every answer after it.", "The base case: This is where a call stops. Save a copy of the answer there, then return.", "Where the loop starts: Start at 0 every time and you get the same set twice."]
+tries = Tree(["start", "a", "b", "aa", "ab", "ba", "bb", "aaa", "aab", "aba", "abb", "baa", "bab"], [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10], [11, 12]], null, {good: [7, 8, 9, 11, 12], bad: [6, 10]}, null, "The same puzzle with 3 letters. Each circle is one letter written. Nothing grows under bb.")
+calls = Calls(["go(word = empty)", "go(word = a)", "go(word = ab)"], "You are at ab: three calls are open, and all share one word.")`,
   },
   {
     name: 'A plan as a map',
@@ -664,6 +667,7 @@ export function visualHelp(): string {
     '- what comes next, an order to learn things: Roadmap. Nothing else beside it.',
     '- things you could point at (disks, jugs, people, a robot, coins): Scene, moved by the code.',
     '- a recursion: Calls, going in and coming back with values. All its branches at once: Tree.',
+    '- a recursion with a loop in it (backtracking): one Arr per open call\'s loop, named "loop 1: in go(w=empty)", "loop 2: in go(w=a)", the loop variable as its pointer; the app shades them by depth. A loop is in a step only while its call is open. One step per line that runs, with that line lit: the base check, the loop taking its next value, the if, the add, the call (the new loop appears), the return, the undo, the loop finding no value left, the end of the call.',
     '- a range that shrinks, intervals, gaps, a distance: NumberLine.',
     '- code that walks an array, a grid, a tree, a graph, a list: Arr, Grid, Tree, Graph, List.',
     '- one operation on bits: Bits.   the one thing he must predict: Quiz, before the step that answers it.',
@@ -691,7 +695,7 @@ export function visualHelp(): string {
     `- Arr at most ${LIMITS.cells} cells, Grid ${LIMITS.gridRows} rows, Bits ${LIMITS.bits} bits, Steps 2 to ${LIMITS.steps} steps, a caption ${LIMITS.caption} characters, a title ${LIMITS.title}, Quiz 2 to ${LIMITS.options} options, Compare 2 to ${LIMITS.bars} bars, Roadmap 2 to ${LIMITS.stages} stages of at most ${LIMITS.stageProblems} problems.`,
     `- Tree at most ${LIMITS.treeNodes} nodes, Graph ${LIMITS.graphNodes} nodes and ${LIMITS.graphEdges} edges, List ${LIMITS.listNodes} nodes; a node's value, name or weight at most ${LIMITS.node} characters.`,
     `- Scene at most ${LIMITS.sceneSide} units a side and ${LIMITS.sceneItems} items with the ground, the same size in every step; Calls ${LIMITS.calls} deep, ${LIMITS.call} characters each; NumberLine ${LIMITS.linePoints} points and ${LIMITS.lineSpans} spans, a name ${LIMITS.lineText} characters.`,
-    `- Topic: what ${TOPIC_WHAT} characters, ${Object.entries(TOPIC).map(([k, t]) => `${k} ${t.n[0]} to ${t.n[1]} lines of ${t.lead ? `${t.lead} + ` : ''}${t.rest}`).join(', ')} ("bold words" + rest).`,
+    `- Topic: what ${TOPIC_WHAT} characters, why's puzzle ${TOPIC_PUZZLE}, ${Object.entries(TOPIC).map(([k, t]) => `${k} ${t.n[0]} to ${t.n[1]} lines of ${t.lead ? `${t.lead} + ` : ''}${t.rest}`).join(', ')} ("bold words" + rest).`,
     '',
     ...EXAMPLES.flatMap((e) => [`EXAMPLE: ${e.name}`, '```visual', e.source, '```', '']),
     'After writing: `gym check-visual <file>` must print OK before you tell him.',

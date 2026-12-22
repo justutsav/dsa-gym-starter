@@ -96,6 +96,7 @@
 .search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; }
 .search input::placeholder { color: var(--text-3); }
 .field { height: 32px; width: 100%; padding: 0 10px; border-radius: var(--r-control); background: var(--ground); border: 1px solid var(--line-strong); outline: 0; }
+.field::placeholder { color: var(--text-3); }
 .field.is-error { border-color: var(--wa); }
 .field-label { color: var(--text-3); font-size: var(--fs-label); }
 .field-hint { color: var(--text-3); font-size: var(--fs-meta); }

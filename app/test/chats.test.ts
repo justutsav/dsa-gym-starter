@@ -109,6 +109,9 @@ test('chats: the hooks log through the gym command, whatever they are handed', (
   assert.equal(today().at(-1)!.a, '', 'only the Stop hook carries an answer');
   assert.equal(gym(['coach-idle'], JSON.stringify({ hook_event_name: 'Stop', last_assistant_message: 'the answer' })), '');
   assert.equal(today().at(-1)!.a, 'the answer');
+  fs.writeFileSync(P.learnings(), '# Learnings\n');
+  assert.match(gym(['coach-idle'], JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' })), /^\[gym\] learnings\.md in short/);
+  assert.equal(gym(['coach-idle'], JSON.stringify({ hook_event_name: 'SessionStart', source: 'resume' })), '', 'it has that already');
   const size = today().length;
   for (const input of [undefined, '', 'not json', '[1]', '{"prompt": 5}', 'null']) {
     assert.match(gym(['context'], input), /^\[gym\] /, `context with ${input}`);

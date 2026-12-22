@@ -62,7 +62,7 @@ export function startTabs(opts: { broadcast(msg: object): void; handover: Handov
   };
   const command = () => loadConfig().paths.claude || loadConfig().coachCommand;
 
-  /** Starts the tab's Claude Code: a new chat with a known id, or that chat again once it has one. */
+  /** Starts the tab's Claude Code (on his plan: a saved Claude key is the coach's alone, his call, 2026-12-20): a new chat with a known id, or that chat again once it has one. */
   function spawn(tab: Tab) {
     const id = hasChat(tab.sessionId) ? ['--resume', tab.sessionId] : ['--session-id', tab.sessionId];
     try {

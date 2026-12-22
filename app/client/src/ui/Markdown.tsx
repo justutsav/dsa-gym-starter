@@ -5,6 +5,7 @@
 //   opens it in Practice; so does the short form (`p0001`) a coach may write. The problem
 //   list and the open callback come from <ProblemRefs.Provider> (the shell sets it).
 // - Links go through the shell's desktop handler (http opens in his default browser).
+// - A YouTube link with a line to itself becomes a card that plays in place (video.tsx).
 // - A ```visual fence is a drawing from the coach (shared/visual.ts): it is drawn in place of its source. The drawing
 //   code (./visual, with OpenUI's renderer) loads the first time a page shows one.
 import DOMPurify from 'dompurify';
@@ -13,6 +14,7 @@ import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, 
 import { createPortal } from 'react-dom';
 import { Skeleton } from './EmptyState';
 import { loadMonaco } from './monaco';
+import { playCard, videoCards } from './video';
 
 export interface ProblemRef { id: string; title: string; level: number; status: string }
 export const ProblemRefs = createContext<{ problems: ProblemRef[]; open(id: string): void }>({ problems: [], open: () => {} });
@@ -46,7 +48,7 @@ function chipShortIds(html: string, problems: ProblemRef[]): string {
 /** The sanitised HTML with code blocks wrapped and known problem ids turned into chips. Exported for the check script. */
 export function renderMarkdown(text: string, problems: ProblemRef[]): string {
   const byId = new Map(problems.map((p) => [p.id, p]));
-  return chipShortIds(DOMPurify.sanitize(marked.parse(text, { async: false }) as string), problems)
+  return chipShortIds(videoCards(DOMPurify.sanitize(marked.parse(text, { async: false }) as string)), problems)
     .replace(new RegExp(`(<pre>)?<code>(${ID})</code>`, 'g'), (m, pre, id) => (!pre && byId.has(id) ? chip(byId.get(id)!) : m))
     .replace(/<pre><code(?: class="language-([\w+#-]+)")?>/g, (_m, lang) =>
       `<div class="codeblock"><div class="codeblock-bar">${esc(lang ?? 'cpp')}</div><pre><code data-lang="${esc(lang ?? 'cpp')}">`)
@@ -106,7 +108,7 @@ const LANG: Record<string, string> = { 'c++': 'cpp', cc: 'cpp', h: 'cpp', hpp: '
 // Only if the drawing code cannot load (the app was rebuilt under an open page) does the block show its source.
 function NoDrawing({ host }: { source: string; host: HTMLElement }) {
   useLayoutEffect(() => { host.classList.remove('is-drawn'); }, [host]);
-  return null;
+  return <></>;
 }
 const Drawing = lazy(() => import('./visual').catch(() => ({ default: NoDrawing })));
 
@@ -164,6 +166,7 @@ export function Markdown({ text, className, onTask, inlineColors }: {
         onClick={(e) => {
           const box = e.target as HTMLInputElement;
           if (onTask && box.matches?.('input[type="checkbox"]')) return onTask([...host.current!.querySelectorAll('input[type="checkbox"]')].indexOf(box), box.checked);
+          if (playCard(e.target as Element)) return;
           const id = (e.target as Element).closest?.<HTMLElement>('[data-problem]')?.dataset.problem;
           if (id) open(id);
         }} />

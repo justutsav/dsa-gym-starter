@@ -5,7 +5,7 @@
 // never has to load an old one. Nothing here parses Claude Code's own transcripts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { P, isoLocal, localDay } from './store';
+import { P, isoLocal, localDay, readJson, writeJson } from './store';
 
 export interface Exchange { day: string; time: string; problem: string; q: string; a: string }
 
@@ -84,6 +84,38 @@ export function readDay(day: string): Exchange[] {
     e.a = e.a.trim();
   }
   return out;
+}
+
+// ---- one chat of the day, whatever runs it (owner, 2026-12-19: "if the user switches the underneath model then also they should
+// have that chat stored") ----
+
+/** Where the chat on show begins in its day's log (`since`) and where the agent's own conversation does (`n`), counted in
+ *  exchanges. Between the two stands what he said to another agent, or before an agent that keeps nothing was started again. */
+export interface ChatMark { day: string; at: number; since: number; n: number; agent: string; from?: string }
+export const chatMark = (): ChatMark | null => readJson<{ chat?: ChatMark }>(P.data('app.json'), {}).chat ?? null;
+/** `agent` begins a conversation. `keep`: his chat of today goes on in it; false: a Restart by his hand, which is an empty chat.
+ *  `ran`: the agent until now, where the caller knows (the mark of an older build does not say). */
+export function markChat(agent: string, keep: boolean, ran = ''): void {
+  const day = localDay(new Date());
+  const n = readDay(day).length;
+  const last = chatMark();
+  const was = keep && last?.day === day ? last : null;
+  const before = ran || last?.agent || agent;
+  const from = !keep ? undefined : before !== agent ? before : was?.n === n ? was.from : undefined;
+  writeJson(P.data('app.json'), { ...readJson<object>(P.data('app.json'), {}), chat: { day, at: Date.now(), since: keep ? was?.since ?? 0 : n, n, agent, ...(from && { from }) } });
+}
+/** What the chat on show held before the agent's own conversation. */
+export const chatBefore = (m: ChatMark | null = chatMark()): Exchange[] => (m ? readDay(m.day).slice(m.since, m.n) : []);
+/** For `gym context`: how the chat ended, until the new agent has answered once. */
+export function chatBeforeLines(today: string = localDay(new Date())): string[] {
+  const m = chatMark();
+  const before = m?.day === today ? chatBefore(m) : [];
+  if (!m || !before.length || readDay(m.day).slice(m.n).some((e) => e.a)) return [];
+  const flat = (s: string, max: number) => clip(s.replace(/\s+/g, ' '), max);
+  return [
+    `[gym] For him this chat goes on: ${before.length} exchange(s) of today stand above it${m.from ? ', with another coach program' : ''}. You have none of them: the whole of it is chats/${m.day}.md. It ended like this:`,
+    ...before.slice(-3).flatMap((e) => [`[gym]   ${e.time} he: ${flat(e.q, 300)}`, ...(e.a ? [`[gym]   the coach: ${flat(e.a, 900)}`] : [])]),
+  ];
 }
 
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)} [...]` : s);

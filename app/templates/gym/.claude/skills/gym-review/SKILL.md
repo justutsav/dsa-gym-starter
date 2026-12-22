@@ -24,6 +24,8 @@ At most three lines. Say where to look (line numbers) and what kind of mistake i
 
 If he then asks for the answer, follow "What you give him is recorded" in CLAUDE.md.
 
+A "fix the bug" problem (`gym show` says so): if the planted bug is what still fails, say that it is still there and which failing sample shows it, never its line or its kind, here or in the review note. Where to look comes only through `gym-hint`. A bug he added himself gets a pointer like any other.
+
 A compile error: point at the line and say what the compiler means in plain words.
 
 ## 2b. Accepted
@@ -39,7 +41,7 @@ He asks for exactly this after solving. Be honest: do not pad it with praise.
 
 0. Write or update his Advice card for this problem (CLAUDE.md, "Advice"), accepted or not.
 
-1. `gym log-mistake <n> <tag> --kind bug|concept|style --note '<what happened, with the line>'` once for each mistake actually visible in the code. Tags come from `gym tags`. If none fits, add one with `gym add-tag mistake <tag> "<meaning>"`. Do not log a mistake you cannot point to in the code.
+1. `gym log-mistake <n> <tag> --kind bug|concept|style --note '<what happened, with the line>'` once for each mistake actually visible in the code. Tags come from `gym tags`. If none fits, add one with `gym add-tag mistake <tag> "<meaning>"`. Do not log a mistake you cannot point to in the code. On a "fix the bug" problem log only mistakes in lines he changed or added: the planted bug is not his.
 2. `gym log-review <n> --note '<one or two lines>'`. He sees this note in the Submissions tab, so for a failed submission it must be a pointer, not the fix.
 3. Update learnings.md in place:
    - A repeated mistake: Seen +1 and Last seen = today, only if `gym log-mistake` logged it (not when it says "already logged"). Keep "What happened" to one or two sentences: rewrite it to include the new case, don't append.

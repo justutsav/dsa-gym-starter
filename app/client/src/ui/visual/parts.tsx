@@ -2,7 +2,7 @@
 // A renderer gets `props` as the coach wrote them, already passed by checkVisual: a drawing with a mistake never gets here.
 // No p, li, code or heading tag in here: a drawing sits inside .md, whose rules style those.
 import { type ComponentRenderProps, useTriggerAction } from '@openuidev/react-lang';
-import { createContext, Fragment, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, type CSSProperties, Fragment, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MARKS, type Props, bitWidth, bitsOf, cellsOf, leadOf, rowsOf } from '../../../../shared/visual';
 import { type Layout, NODE_H, graphLayout, lanes, listLayout, treeLayout } from '../../../../shared/visual-layout';
 import { Button, IconButton } from '../Button';
@@ -315,16 +315,46 @@ function NumberLine({ props }: R<'NumberLine'>) {
 }
 
 /** Parts top to bottom. Bits that follow each other stand as one stack: lined up, with one row of bit positions under the last. */
-function Parts({ nodes, renderNode }: { nodes: unknown[]; renderNode(v: unknown): ReactNode }) {
+function Parts({ nodes, renderNode, loops }: { nodes: unknown[]; renderNode(v: unknown): ReactNode; loops?: Map<unknown, { depth: number; fresh: boolean; spare: boolean }> }) {
   const groups: unknown[][] = [];
   for (const n of nodes) {
     const last = groups[groups.length - 1];
     if (last && isEl(n) && n.typeName === 'Bits' && isEl(last[0]) && last[0].typeName === 'Bits') last.push(n);
     else groups.push([n]);
   }
-  return groups.map((g, k) => (isEl(g[0]) && g[0].typeName === 'Bits'
-    ? <div key={k} className="vis-scroll"><div className="vis-bitstack"><StackWidth.Provider value={Math.max(...g.map((b) => bitWidth((b as El).props.value, (b as El).props.width)))}>{renderNode(g)}</StackWidth.Provider></div></div>
-    : <Fragment key={k}>{renderNode(g[0])}</Fragment>));
+  return groups.map((g, k) => {
+    const loop = loops?.get(g[0]);
+    return isEl(g[0]) && g[0].typeName === 'Bits'
+      ? <div key={k} className="vis-scroll"><div className="vis-bitstack"><StackWidth.Provider value={Math.max(...g.map((b) => bitWidth((b as El).props.value, (b as El).props.width)))}>{renderNode(g)}</StackWidth.Provider></div></div>
+      : loop ? <div key={k} className={cls('vis-depth', loop.fresh && 'is-new', loop.spare && 'is-spare')} data-depth={Math.min(loop.depth, 3)} style={{ '--d': loop.depth } as CSSProperties} aria-hidden={loop.spare || undefined} inert={loop.spare}>{renderNode(g[0])}</div>
+      : <Fragment key={k}>{renderNode(g[0])}</Fragment>;
+  });
+}
+
+/** The loop of an open call in a recursion: an array whose name starts with "loop" (`gym visual-help` asks for that name).
+ *  shortcut: told by its name, since Arr has no kind; give Arr a kind when another array needs this look. */
+const loopsOf = (nodes: unknown[]) => nodes.filter((n): n is El => isEl(n) && n.typeName === 'Arr' && /^loop\b/i.test(String(n.props.label ?? '')));
+/** Parts with a shape of their own. What else a step shows belongs to that picture, and stands beside it when there is room. */
+const PICTURES = new Set(['Tree', 'Graph', 'Scene', 'Grid']);
+
+/** One step's picture (owner, 2026-12-18).
+ *  - A picture first (a tree, a scene): the other parts stand right of it when the card has the room, not under it ("the
+ *    loop thing can go on the right ... rather then below"). Arrays stay one under the other: their cells line up.
+ *  - The loops of the open calls: one hue, lighter to darker and one step further in, the deeper the darker ("color code
+ *    the loops otherwise all look the same").
+ *  - Every loop has its own place, empty while its call is not open ("keep the area's fixed ... they show up when it's
+ *    used"): `most` is the step with the most loops, and a step with fewer keeps their room, unseen.
+ *  - A loop the step before did not have comes in from its caller's ("show it's going into the loop"): `before` is that
+ *    step's parts, given only when he stepped forward. */
+function Frame({ nodes, renderNode, most, before }: { nodes: unknown[]; renderNode(v: unknown): ReactNode; most: unknown[]; before?: unknown[] }) {
+  const mine = loopsOf(nodes), all = loopsOf(most);
+  const had = before && new Set(loopsOf(before).map((n) => n.props.label));
+  const spare = all.slice(mine.length);
+  const at = mine.length ? nodes.indexOf(mine[mine.length - 1]) + 1 : Math.min(most.indexOf(all[0]), nodes.length);
+  const list = spare.length ? [...nodes.slice(0, at), ...spare, ...nodes.slice(at)] : nodes;
+  const loops = new Map([...mine, ...spare].map((n, depth) => [n as unknown, { depth, fresh: !!had && depth < mine.length && !had.has(n.props.label), spare: depth >= mine.length }]));
+  if (list.length < 2 || !isEl(list[0]) || !PICTURES.has(list[0].typeName)) return <Parts nodes={list} renderNode={renderNode} loops={loops} />;
+  return <><Parts nodes={list.slice(0, 1)} renderNode={renderNode} /><div className="vis-frame-rest"><Parts nodes={list.slice(1)} renderNode={renderNode} loops={loops} /></div></>;
 }
 
 /** The code being traced, the current line lit. Coloured by Monaco once it has loaded; plain until then. */
@@ -359,6 +389,8 @@ function Steps({ props, renderNode }: R<'Steps'>) {
   const step = steps[at];
   const befores = useMemo(() => steps.map((_, k) => (k ? left(steps[k - 1]) : null)), [steps]);
   const isQuiz = (p: unknown) => isEl(p) && p.typeName === 'Quiz';
+  const shows = steps.map((x) => (x.props.show as unknown[]).filter((p) => !isQuiz(p)));
+  const most = shows.reduce((m, x) => (loopsOf(x).length > loopsOf(m).length ? x : m), shows[0]);
   const show = (k: number) => { const to = Math.max(0, Math.min(last, k)); if (to !== at) setAt({ i: to, from: at }); };
   const go = (k: number) => { setPlaying(false); show(k); }; // his own step takes over from Play
   const asks = (k: number) => (steps[k].props.show as unknown[]).some(isQuiz);
@@ -395,7 +427,7 @@ function Steps({ props, renderNode }: R<'Steps'>) {
         <div className="vis-stack vis-stage">
           {steps.map((s, k) => (
             <div key={k} className={cls('vis-frame', k === at && 'is-on')} inert={k !== at}>
-              <Before.Provider value={befores[k]}><CameFrom.Provider value={k === at && from !== null ? steps[from] : null}><Parts nodes={(s.props.show as unknown[]).filter((p) => !isQuiz(p))} renderNode={renderNode} /></CameFrom.Provider></Before.Provider>
+              <Before.Provider value={befores[k]}><CameFrom.Provider value={k === at && from !== null ? steps[from] : null}><Frame nodes={shows[k]} renderNode={renderNode} most={most} before={k === at && k > 0 && from === k - 1 ? shows[from] : undefined} /></CameFrom.Provider></Before.Provider>
             </div>
           ))}
         </div>
@@ -524,12 +556,15 @@ const Lines = ({ of, className }: { of: string[]; className?: string }) => (
 const SCREENS: { icon: LucideIcon; ask: string; show(p: Props['Topic'], draw: (v: unknown) => ReactNode): ReactNode }[] = [
   { icon: History, ask: 'Where does it come from?', show: (p) => <Lines of={p.from} className="is-dates" /> },
   { icon: Lightbulb, ask: 'Why use it?', show: (p, draw) => (
+    <>
+    {p.why.puzzle && <div className="vis-puzzle"><i>The puzzle</i><span>{p.why.puzzle}</span></div>}
     <div className="vis-topic-pair">
+      {p.picture && draw(p.picture)}
       <div className="vis-why">
         {([['Without it', p.why.without], ['With it', p.why.with]] as const).map(([name, line]) => { const [lead, rest] = leadOf(line); return <div key={name}><i>{name}</i><b>{lead}</b><span>{rest}</span></div>; })}
       </div>
-      {p.picture && draw(p.picture)}
     </div>
+    </>
   ) },
   { icon: Target, ask: 'When do I reach for it?', show: (p) => (
     <div className="vis-when">

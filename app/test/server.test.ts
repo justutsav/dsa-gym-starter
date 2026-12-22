@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test';
 import WebSocket from 'ws';
 import { APP_DIR, GYM_DIR } from '../shared/store';
 import { appVersion } from '../shared/updates';
+import { weekKey } from '../shared/weekly';
 
 const PORT = 4600 + Math.floor(Math.random() * 300);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -206,6 +207,32 @@ test('outside platforms: the file\'s days are in the stats, a change is pushed t
   // config.json names no handle: nothing is fetched, and the platform leaves the file
   assert.deepEqual(await json('POST', '/api/outside/sync', {}), []);
   assert.deepEqual((await json('GET', '/api/stats')).calendar.outside, []);
+});
+
+test('the weekly set: on by default, this week in boot, the switch, an ask pushed to the page, no coach to ask', async () => {
+  const b = await json('GET', '/api/boot');
+  assert.equal(b.settings.weeklySet, true);
+  assert.equal(b.weekly.key, weekKey(new Date()));
+  assert.deepEqual(await json('POST', '/api/settings', { weeklySet: false }), { weeklySet: false });
+  assert.equal((await json('GET', '/api/boot')).weekly.code, 'off');
+  assert.deepEqual(await json('POST', '/api/settings', { weeklySet: true }), { weeklySet: true });
+  const r = await req('POST', '/api/weekly/make', {});
+  assert.equal(r.status, 409, 'refused with its reason: fewer than three problems are solved here (and GYM_NO_COACH leaves nobody to ask)');
+  assert.match(((await r.json()) as any).error, /solve three problems first/);
+  // an ask (the tick's or the button's) changes what boot says of the week: the page is told to read it again
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie, origin: BASE } });
+  const pushed = new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => resolve(false), 3000);
+    ws.on('message', (d: Buffer) => {
+      const m = JSON.parse(d.toString());
+      if (m.t === 'changed' && m.what.includes('weekly')) { clearTimeout(timer); resolve(true); }
+    });
+  });
+  await new Promise((r2) => ws.on('open', r2));
+  fs.writeFileSync(path.join(GYM_DIR, 'data', 'weekly.json'), JSON.stringify({ requests: { [b.weekly.key]: ['2026-12-18T18:01:00+05:30'] } }));
+  assert.equal(await pushed, true, 'a changed message naming weekly');
+  ws.close();
+  assert.equal((await json('GET', '/api/boot')).weekly.asked, '2026-12-18T18:01:00+05:30');
 });
 
 test('bad input is rejected', async () => {

@@ -18,6 +18,7 @@ export interface Problem {
   hasApproach: boolean; hintLevel: number;
   submissions: SubmissionRow[];
   lang: Lang; code: string; codes: Record<Lang, string>; // code: the editor's text in `lang`
+  planted: Record<Lang, boolean>; // the program with the planted bug is still what the editor opened on
 }
 export type Lang = 'cpp' | 'java';
 export type PanelTab = 'statement' | 'submissions' | 'approach';

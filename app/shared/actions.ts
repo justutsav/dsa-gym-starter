@@ -40,6 +40,7 @@ export function openProblem(id: string): State {
     shownAt: (same && prev.shownAt) || isoLocal(),
     lastRun: same ? prev.lastRun : null,
     lastSubmission: same ? prev.lastSubmission : null,
+    scratch: prev.scratch, // the Code view itself says when it leaves the screen
   };
   saveState(state);
   return state;

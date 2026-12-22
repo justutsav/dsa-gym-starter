@@ -3,16 +3,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadDetail, findSubmission, giveUp, isSolved, solutionViewed } from './actions';
-import { chatIndex, logAnswer, logQuestion, recall } from './chats';
+import { chatBeforeLines, chatIndex, logAnswer, logQuestion, recall } from './chats';
 import { compile, runBinary } from './judge';
+import { learningsDigest } from './learnings';
 import { checkLearnings } from './learnings-check';
 import { importLeetCode, lcCompileText, lcProgram, splitAnswer, unsupported } from './leetcode';
 import { clearPlan, formatPlan, planLine, planView, setPlan } from './plan';
 import { BuildError, buildProblem, newProblem } from './problems';
 import { formatStats, loadStats } from './stats';
+import { clearWeek, contestsAhead, formatWeek, setWeek, viewWeek, weekLine } from './week';
+import { findVideos, loadShelf, setChannel } from './youtube';
 import {
   GYM_DIR, Mistake, P, PROBLEM_ID, allTopics, appendJsonl, isoLocal, loadCoachState, loadConfig, loadMeta,
   Lang, codeLang, loadEvents, loadMistakes, loadState, loadSubmissions, loadTaxonomy, logEvent, readCode, saveCoachState, writeJson,
+  plantedBug,
 } from './store';
 
 class UsageError extends Error {}
@@ -62,10 +66,14 @@ function hookInput(): Record<string, unknown> {
 /** The hook's own word on where this conversation is kept. */
 const transcriptOf = (input: Record<string, unknown>) => (typeof input.transcript_path === 'string' ? { transcript: input.transcript_path } : {});
 
+/** For the coach, with every message, `gym state` and `gym show`: a gym made before the weekly set has no rule about it in its CLAUDE.md. */
+const plantedLine = (id: string) => `This is a fix-the-bug problem: the code he starts from has one planted bug (problems/${id}/ref/bug.md). It is not his mistake: never gym log-mistake it. Until he solves it, where it is and what kind it is come only through hints.`;
+
 function contextLines(input: Record<string, unknown> = {}): string[] {
   const state = loadState();
   const coach = loadCoachState();
   const lines: string[] = [];
+  if (state.scratch) lines.push(`[gym] He is in the Code view, on his own file code/${state.scratch} (read it before you answer). It is his free practice, not a problem: no hints to log, no score. The problem below is not on his screen.`);
   if (!state.currentProblem) {
     lines.push('[gym] No problem is open in the app.');
   } else {
@@ -73,6 +81,7 @@ function contextLines(input: Record<string, unknown> = {}): string[] {
     lines.push(meta.origin
       ? `[gym] On screen: ${meta.id} "${meta.title}", a problem he brought from ${meta.origin.site} (${meta.origin.url}). The gym has that page's sample tests only (problems/${meta.id}/tests) and no statement: ask him for the statement if you need it. A pass here is not a verdict and is not scored: he submits on the site.`
       : `[gym] On screen: ${meta.id} "${meta.title}" (${meta.topics[0]}, level ${meta.level}). Statement: problems/${meta.id}/problem.md`);
+    if (plantedBug(meta.id)) lines.push(`[gym] ${plantedLine(meta.id)}`);
     const lcWhy = meta.checker === 'leetcode' ? unsupported(meta) : null;
     if (meta.source) {
       lines.push(`[gym] LeetCode ${meta.source.num}: his code is a LeetCode class Solution; Submit sends it to LeetCode. ` + (lcWhy
@@ -95,7 +104,10 @@ function contextLines(input: Record<string, unknown> = {}): string[] {
       }
     }
   }
-  lines.push(planLine(planView(loadStats().problems)));
+  const { problems } = loadStats();
+  lines.push(planLine(planView(problems)));
+  const week = weekLine(viewWeek(new Date(), problems));
+  if (week) lines.push(week);
   const subs = loadSubmissions();
   const fresh = subs.filter((s) => s.n > coach.seenSubmission);
   const last = subs[subs.length - 1];
@@ -122,7 +134,10 @@ function contextLines(input: Record<string, unknown> = {}): string[] {
     ...(coach.transcript ? { transcript: coach.transcript } : {}),
     ...transcriptOf(input),
   });
-  return lines.slice(0, 11);
+  // server/printer.ts has the recording done after the answer, in a copy of the conversation
+  const out = [...lines.slice(0, 13), ...chatBeforeLines()];
+  if (process.env.GYM_ANSWER_ONLY) out.push('[gym] He is waiting: only answer him now. No gym log-mistake, no gym log-review, no edit of learnings.md, student.md or Advice in this turn, and do not say that it is still to do: right after your answer the app asks you for it, where he does not see it. gym log-hint, gym log-solution, gym plan set and gym week set stay in this turn.');
+  return out;
 }
 
 /** Compiles `code` and runs it on `input` under the judge's limits (a problem's own, when given); prints what it printed. */
@@ -153,6 +168,7 @@ const visual = () => {
 const commands: Record<string, (argv: string[]) => Promise<void> | void> = {
   context() {
     // Hook output. On any error: print nothing, exit 0.
+    if (process.env.GYM_QUIET) return; // a run he does not see (server/printer.ts): not his message, not the coach's state
     const input = hookInput();
     try {
       process.stdout.write(contextLines(input).join('\n') + '\n');
@@ -174,14 +190,17 @@ const commands: Record<string, (argv: string[]) => Promise<void> | void> = {
 
   'coach-idle'() {
     const input = hookInput();
+    const quiet = !!process.env.GYM_QUIET;
     try {
-      saveCoachState({ ...loadCoachState(), busy: false, ts: isoLocal(), ...transcriptOf(input) });
+      if (!quiet) saveCoachState({ ...loadCoachState(), busy: false, ts: isoLocal(), ...transcriptOf(input) });
     } catch {
       /* a hook must not fail */
     }
     try {
       // The Stop hook carries the turn's last message; SessionStart runs this command too, with none.
-      if (input.hook_event_name === 'Stop' && typeof input.last_assistant_message === 'string') logAnswer(input.last_assistant_message);
+      if (!quiet && input.hook_event_name === 'Stop' && typeof input.last_assistant_message === 'string') logAnswer(input.last_assistant_message);
+      // a conversation that begins, or was just summarised; every `claude -p` fires this event, as "resume"
+      if (input.hook_event_name === 'SessionStart' && ['startup', 'clear', 'compact'].includes(String(input.source))) process.stdout.write(learningsDigest(fs.readFileSync(P.learnings(), 'utf8')));
     } catch {
       /* nor may the log fail it */
     }
@@ -198,6 +217,7 @@ const commands: Record<string, (argv: string[]) => Promise<void> | void> = {
     const meta = loadMeta(s.currentProblem);
     console.log(`Problem: ${meta.id} "${meta.title}" (${meta.topics.join(', ')}, level ${meta.level})`);
     console.log(`Statement: problems/${meta.id}/problem.md`);
+    if (plantedBug(meta.id)) console.log(plantedLine(meta.id));
     console.log(`Code: ${s.codePath}`);
     console.log(`Opened: ${s.openedAt}`);
     if (s.lastRun) {
@@ -240,6 +260,40 @@ const commands: Record<string, (argv: string[]) => Promise<void> | void> = {
     console.log(v ? formatPlan(v) : "No plan is set. gym plan set --why '<one sentence>' 'Recursion: p0007 p0023' 'Prefix sums'");
   },
 
+  // His next seven days: things to watch, solve and do. The app shows them as the trail on top of Weekly.
+  week(argv) {
+    const [what, ...things] = argv;
+    if (what === 'clear') {
+      clearWeek();
+      return console.log('week plan removed');
+    }
+    if (what && what !== 'set') usage("usage: gym week | gym week set 'sun watch <video id>' 'sun solve p0023' 'wed contest <name>' 'fri set' 'sat note <what to write>' | gym week clear");
+    const { problems } = loadStats();
+    if (what === 'set') setWeek(things, new Date(), problems);
+    const v = viewWeek(new Date(), problems);
+    console.log(v ? formatWeek(v) : 'No week is planned. The gym-week skill says how to plan one.');
+    if (!what) console.log(contestsAhead(new Date()));
+  },
+
+  // YouTube videos that exist and play inside the app, from the channel he likes unless another one is named.
+  async videos(argv) {
+    const { pos, flags } = parse(argv, ['channel']);
+    if (pos.length !== 1 || !pos[0].trim()) usage("usage: gym videos '<topic, or a YouTube link>' [--channel '<name>']");
+    const { where, videos } = await findVideos(pos[0].trim(), flags.channel);
+    const liked = loadShelf().channel;
+    console.log(where ? `In the channel ${where.name}${where.id === liked?.id ? ' (the one he likes)' : ''}:` : liked ? 'From the link:' : 'In all of YouTube (you do not know yet whose videos he likes: ask him, then gym channel):');
+    for (const v of videos) console.log(`  ${v.id}  ${v.len || '?'}  "${v.title}"  ${v.by}`);
+    if (!videos.length) console.log('  nothing that can be played in the app (if every search says so, YouTube has changed its page)');
+    else console.log("In chat or in a note, one line of its own makes a player of it: [<title>](https://youtu.be/<id>) · <channel>, <length>");
+  },
+
+  async channel(argv) {
+    const { pos } = parse(argv, []);
+    if (pos.length > 1) usage("usage: gym channel ['<name>']");
+    const c = pos.length ? await setChannel(pos[0]) : loadShelf().channel;
+    console.log(c ? `${pos.length ? 'remembered: h' : 'H'}e likes the videos of ${c.name} (https://www.youtube.com/channel/${c.id})` : 'Not known yet: ask him whose videos he likes, then gym channel \'<name>\'');
+  },
+
   tags() {
     const t = loadTaxonomy();
     console.log('TOPICS (fixed list)');
@@ -256,6 +310,7 @@ const commands: Record<string, (argv: string[]) => Promise<void> | void> = {
     console.log(`Submission #${s.n} on ${s.problem} at ${s.ts}`);
     console.log(`Verdict: ${s.verdict}, passed ${s.passed}/${s.total}, slowest test ${s.maxTimeMs} ms, ${s.secondsSinceOpen}s after opening`);
     console.log(`Code: ${s.code}`);
+    if (plantedBug(s.problem)) console.log(plantedLine(s.problem));
     const review = loadEvents().filter((e) => e.type === 'review' && e.submission === s.n).pop();
     if (review?.type === 'review') console.log(`Your review note (he sees it): ${review.note}`);
     if (d?.leetcode) {
@@ -342,9 +397,9 @@ const commands: Record<string, (argv: string[]) => Promise<void> | void> = {
 
   // A LeetCode problem into the gym (no link): statement, examples, his C++ template. The same one again refreshes it in place.
   async 'add-leetcode'(argv) {
-    const { pos, flags } = parse(argv, ['why', 'topic']);
-    if (pos.length !== 1) usage("usage: gym add-leetcode <slug|number|url> [--why '<reason>'] [--topic T]");
-    const r = await importLeetCode(pos[0], { why: flags.why, topic: flags.topic });
+    const { pos, flags } = parse(argv, ['why', 'topic', 'set']);
+    if (pos.length !== 1) usage("usage: gym add-leetcode <slug|number|url> [--why '<reason>'] [--topic T] [--set YYYY-MM-DD]");
+    const r = await importLeetCode(pos[0], { why: flags.why, topic: flags.topic, set: flags.set });
     console.log(`${r.id}${r.refreshed ? ' (refreshed in place)' : ''}`);
     console.log(r.unsupported
       ? `Run on this laptop: not built for ${r.unsupported} (trees, graphs, linked lists); Submit works`
@@ -352,9 +407,9 @@ const commands: Record<string, (argv: string[]) => Promise<void> | void> = {
   },
 
   'new-problem'(argv) {
-    const { pos, flags } = parse(argv, ['topic', 'level']);
-    if (pos.length !== 1 || !flags.topic || !flags.level) usage('usage: gym new-problem <slug> --topic T --level N');
-    const dir = newProblem(pos[0], flags.topic, Number(flags.level));
+    const { pos, flags } = parse(argv, ['topic', 'level', 'set']);
+    if (pos.length !== 1 || !flags.topic || !flags.level) usage('usage: gym new-problem <slug> --topic T --level N [--set YYYY-MM-DD]');
+    const dir = newProblem(pos[0], flags.topic, Number(flags.level), flags.set);
     console.log(rel(dir));
     console.log('Draft created. Write problem.md, editorial.md, tests/*.in, ref/solution.cpp (and ref/naive.cpp), then: gym build-problem ' + path.basename(dir));
   },

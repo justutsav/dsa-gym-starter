@@ -5,11 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { CHAT_MAX, chatBusy, chatDropFile, chatImage, chatPayload, chatSessionStart, chatStamp, chatText, saveChatImage, takesImages } from '../server/chat';
+import { CHAT_MAX, chatBusy, chatDropFile, chatImage, chatLog, chatPayload, chatSessionStart, chatStamp, chatText, saveChatImage, takesImages } from '../server/chat';
 import { hideAdvice } from '../shared/advice';
-import { APP_DIR, DEFAULT_CONFIG, GYM_DIR, P, loadCoachState, saveCoachState, writeJson } from '../shared/store';
+import { plainText } from '../shared/agent';
+import { chatBeforeLines, logAnswer, logQuestion, markChat, readDay } from '../shared/chats';
+import { APP_DIR, DEFAULT_CONFIG, GYM_DIR, P, loadCoachState, localDay, saveCoachState, writeJson } from '../shared/store';
 import { deleteVisual } from '../shared/visuals';
-import { GREETING, claudeReader, cleanUser, codexReader, geminiReader, stepLabel } from '../shared/transcript';
+import { GREETING, antigravityReader, asTyped, claudeReader, cleanUser, codexReader, geminiReader, openCodeStep, stepLabel } from '../shared/transcript';
 
 // Line shapes as Claude Code 2.1.347 writes them (measured 2026-12-15).
 const GYM = '/srv/someone/dsa-gym/gym';
@@ -39,6 +41,9 @@ test('chat: a button of the app or a command is a kind, not words', () => {
   assert.deepEqual(cleanUser('<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>'), { kind: 'command', text: '/clear' });
   assert.deepEqual(cleanUser('Follow .claude/skills/gym-hint/SKILL.md.'), { kind: 'hint', text: '' }); // what Codex and Gemini are sent
   assert.deepEqual(cleanUser('Follow .claude/skills/gym-new/SKILL.md. Arguments: arrays 2'), { kind: 'new', text: 'arrays 2' });
+  // the weekly set, as the server's tick or the Weekly view's button asks for it (server/weekly.ts)
+  assert.deepEqual(cleanUser('<command-name>/gym-weekly</command-name>\n<command-args>2026-12-18</command-args>'), { kind: 'weekly', text: '2026-12-18' });
+  assert.deepEqual(cleanUser(plainText('/gym-weekly 2026-12-18')), { kind: 'weekly', text: '2026-12-18' });
   assert.deepEqual(cleanUser(GREETING), { kind: 'greet', text: '' });
   assert.equal(cleanUser('I just installed DSA Gym and finished its setup screen. My name is Asha. Read CLAUDE.md').kind, 'setup');
 });
@@ -367,5 +372,138 @@ test('chat, Gemini CLI: its conversation is found through its own list of projec
     writeJson(P.config(), DEFAULT_CONFIG);
     chatSessionStart();
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// ---- Antigravity CLI: line shapes of a real conversation of July 2026; the words are made up
+const agy = (step_index: number, type: string, content: string | null, tool_calls: object[] | null = null) =>
+  ({ step_index, type, source: type === 'USER_INPUT' ? 'USER_EXPLICIT' : 'MODEL', status: 'DONE', created_at: `2026-07-17T12:32:${10 + step_index}Z`, content, tool_calls });
+const asked = (words: string) => `<USER_REQUEST>\n${words}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-07-17T18:10:45+05:30.\n</ADDITIONAL_METADATA>`;
+const call = (name: string, args: object) => ({ name, args: { ...args, toolAction: 'x', toolSummary: 'y' } });
+
+test('chat, Antigravity CLI: steps become turns in the order of their numbers, not of the lines', () => {
+  const r = antigravityReader(GYM);
+  const feed = (...lines: object[]) => { lines.forEach((l) => r.line(l)); r.done(); };
+  feed(agy(0, 'USER_INPUT', asked('why does my loop skip the last one?')), agy(1, 'CONVERSATION_HISTORY', null));
+  assert.equal(r.busy(), true);
+  feed( // the result of a call is written before the call itself
+    agy(3, 'VIEW_FILE', 'File Path: `file:///x`'), agy(4, 'RUN_COMMAND', 'The command completed successfully.'),
+    agy(2, 'PLANNER_RESPONSE', 'Let me look at hidden test 7.', [call('view_file', { AbsolutePath: `${GYM}/workspace/p0001-find-in-sorted/main.cpp` }), call('run_command', { CommandLine: 'gym run p0001-find-in-sorted', Cwd: GYM })]));
+  assert.equal(r.busy(), true);
+  assert.deepEqual([r.items[1].text, r.items[1].done], ['', false]);
+  feed(agy(5, 'PLANNER_RESPONSE', 'It stops one early.'));
+  assert.equal(r.busy(), false);
+  assert.deepEqual(r.items.map((i) => [i.role, i.text, i.steps, i.done]), [['you', 'why does my loop skip the last one?', undefined, undefined], ['coach', 'It stops one early.', ['Read your code', 'Ran code'], true]]);
+  feed(agy(6, 'CHECKPOINT', '{{ CHECKPOINT 0 }}'), agy(7, 'USER_INPUT', asked('Follow .claude/skills/gym-hint/SKILL.md. Arguments: 28')), agy(8, 'PLANNER_RESPONSE', null, [call('ask_question', { questions: [] })]));
+  assert.deepEqual(r.items.slice(2).map((i) => [i.role, i.kind, i.ask]), [['note', undefined, undefined], ['you', 'hint', undefined], ['coach', undefined, true]]);
+  feed(agy(9, 'ASK_QUESTION', 'A1: User Skipped'));
+  assert.equal(r.items[4].ask, undefined);
+  for (const odd of [null, 7, {}, { step_index: 'x' }, agy(20, 'SOMETHING_NEW', null)]) r.line(odd);
+  r.done();
+  assert.equal(r.items.length, 5);
+});
+
+test('chat, Antigravity CLI: its conversation is found through the line it keeps for each message; the day\'s log gets each turn once', () => {
+  const root = process.env.GYM_ANTIGRAVITY_DIR!;
+  const log = (id: string) => path.join(root, 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl');
+  const add = (file: string, ...lines: object[]) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.appendFileSync(file, lines.map((l) => `${JSON.stringify(l)}\n`).join('')); };
+  const now = (o: object) => ({ ...o, created_at: new Date().toISOString() });
+  const today = localDay(new Date());
+  const stored = () => readDay(today).map(({ q, a }) => [q, a]);
+  fs.rmSync(P.chats(`${today}.md`), { force: true });
+  try {
+    writeJson(P.config(), { ...DEFAULT_CONFIG, agent: 'antigravity' });
+    const history = path.join(root, 'history.jsonl');
+    add(history, { display: 'old', timestamp: String(Date.now() - 60000), workspace: GYM_DIR, conversationId: 'before' });
+    add(log('before'), agy(0, 'USER_INPUT', asked('yesterday')));
+    chatSessionStart(Date.now() - 1000);
+    assert.deepEqual([chatPayload().supported, chatPayload().images, chatPayload().items], [true, false, []], 'a conversation from before this start is not this one');
+    add(history, { display: '/model', timestamp: String(Date.now()), workspace: GYM_DIR, type: 'slash_command' }, { display: 'hi', timestamp: String(Date.now()), workspace: GYM_DIR, conversationId: 'mine' }, { display: 'x', timestamp: String(Date.now()), workspace: '/srv/other', conversationId: 'other' });
+    add(log('mine'), now(agy(0, 'USER_INPUT', asked('hello'))), now(agy(1, 'PLANNER_RESPONSE', null, [call('run_command', { CommandLine: 'gym context' })])));
+    add(log('other'), now(agy(0, 'USER_INPUT', asked('not this folder'))));
+    chatSessionStart(Date.now() - 1000);
+    assert.deepEqual(chatPayload().items.map((i) => i.text), ['hello', '']);
+    assert.equal(chatBusy(), true);
+    chatLog();
+    assert.deepEqual(stored(), [['hello', '']], 'his words are kept at once: he may pick another coach before the answer');
+    add(log('mine'), now(agy(2, 'PLANNER_RESPONSE', 'Hi. Shall we start?')), now(agy(3, 'USER_INPUT', asked('Follow .claude/skills/gym-hint/SKILL.md. Arguments: 28'))));
+    assert.equal(chatBusy(), true);
+    chatLog();
+    chatLog();
+    assert.deepEqual(stored(), [['hello', 'Hi. Shall we start?'], ['/gym-hint 28', '']]);
+    add(log('mine'), now(agy(4, 'PLANNER_RESPONSE', 'Look at the last index.')));
+    chatLog();
+    assert.deepEqual(stored(), [['hello', 'Hi. Shall we start?'], ['/gym-hint 28', 'Look at the last index.']]);
+    assert.equal(chatBusy(), false);
+  } finally {
+    writeJson(P.config(), DEFAULT_CONFIG);
+    chatSessionStart();
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(P.chats(`${today}.md`), { force: true });
+  }
+});
+
+test('chat: a message reads the same from the day\'s log as from the conversation', () => {
+  for (const raw of ['why?', '/gym-hint 28', '/gym-review', '/gym-new arrays 2', GREETING]) {
+    const { text, kind } = cleanUser(raw);
+    assert.equal(asTyped({ id: 'x', role: 'you', at: '', text, kind }), raw);
+    assert.deepEqual(cleanUser(plainText(raw)), { text, ...(kind && { kind }) });
+  }
+  assert.equal(asTyped({ id: 'x', role: 'you', at: '', text: 'look', images: 2 }), '[image] [image] look');
+  assert.equal(openCodeStep('read', { path: '.claude/skills/gym-hint/SKILL.md' }, GYM), 'Opened its playbook');
+  assert.equal(openCodeStep('write', { path: `${GYM}/advice/p0001-x.md` }, GYM), 'Wrote advice');
+  assert.equal(openCodeStep('shell', { command: 'gym stats' }, GYM), 'Checked your scores');
+  assert.equal(openCodeStep('something_new', undefined, GYM), 'Used a tool');
+});
+
+test('chat: another agent goes on with the chat of today; a Restart is an empty one', () => {
+  const day = localDay(new Date());
+  const at = (time: string) => new Date(`${day}T${time}:00`);
+  const shown = () => chatPayload().items.map((i) => [i.role, i.text]);
+  fs.rmSync(P.chats(`${day}.md`), { force: true });
+  try {
+    writeJson(P.config(), { ...DEFAULT_CONFIG, agent: 'claude' });
+    markChat('claude', true);
+    logQuestion('one', null, at('10:00'));
+    logAnswer('first answer', at('10:00'));
+    logQuestion('/gym-hint 28', 'p0001-x', at('10:05'));
+    logAnswer('look at the\n\nlast index', at('10:05'));
+    assert.deepEqual(shown(), [], 'in one and the same conversation the agent\'s own record has it all');
+    assert.deepEqual(chatBeforeLines(), []);
+
+    writeJson(P.config(), { ...DEFAULT_CONFIG, agent: 'opencode' });
+    markChat('opencode', true);
+    const items = chatPayload().items;
+    assert.deepEqual(items.map((i) => [i.role, i.kind, i.text]), [['you', undefined, 'one'], ['coach', undefined, 'first answer'], ['you', 'hint', '28'], ['coach', undefined, 'look at the\n\nlast index'], ['note', undefined, 'OpenCode answers from here. It knows how the chat above ended.']]);
+    assert.equal(new Set(items.map((i) => i.id)).size, 5);
+    assert.equal(items[0].at, at('10:00').toISOString());
+    const told = chatBeforeLines();
+    assert.match(told[0], new RegExp(`2 exchange\\(s\\) of today stand above it, with another coach program.*chats/${day}\\.md`));
+    assert.deepEqual(told.slice(1), ['[gym]   10:00 he: one', '[gym]   the coach: first answer', '[gym]   10:05 he: /gym-hint 28', '[gym]   the coach: look at the last index']);
+    markChat('opencode', true); // the app started again before a word was said: still the same change
+    assert.match(chatPayload().items.at(-1)!.text, /^OpenCode answers from here\. It knows how the chat above ended\.$/);
+
+    logQuestion('two', null, at('10:10'));
+    assert.equal(chatBeforeLines().length, 5, 'it has not answered yet');
+    logAnswer('second answer', at('10:10'));
+    assert.deepEqual(chatBeforeLines(), [], 'now it has it in its own conversation');
+    assert.equal(chatPayload().items.length, 5);
+
+    fs.rmSync(P.data('app.json'), { force: true });
+    markChat('codex', true, 'opencode'); // the first change after an update: no mark yet, the server knows who ran
+    assert.match(chatPayload().items.at(-1)!.text, /^Codex answers from here/);
+    markChat('codex', true);
+    assert.equal(chatBeforeLines()[0].includes('3 exchange(s)'), true);
+    assert.deepEqual(chatBeforeLines('2026-01-01'), [], 'only on that day');
+    markChat('codex', false); // Restart
+    assert.deepEqual([shown(), chatBeforeLines()], [[], []]);
+    logQuestion('three', null, at('10:20'));
+    logAnswer('third answer', at('10:20'));
+    markChat('claude', true);
+    assert.deepEqual(shown().slice(0, 2), [['you', 'three'], ['coach', 'third answer']], 'what he put away stays away');
+  } finally {
+    writeJson(P.config(), DEFAULT_CONFIG);
+    fs.rmSync(P.chats(`${day}.md`), { force: true });
+    fs.rmSync(P.data('app.json'), { force: true });
   }
 });

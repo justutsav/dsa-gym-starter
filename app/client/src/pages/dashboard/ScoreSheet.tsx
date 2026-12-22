@@ -1,6 +1,6 @@
 // The score sheet: one row per problem he has touched, sortable, exportable as CSV. Folded until asked for.
 import { useMemo, useState } from 'react';
-import { Button, Level, Score, toast, topicName, Verdict } from '../../ui';
+import { Button, Chip, Level, Score, toast, topicName, Verdict } from '../../ui';
 import { ArrowUpDown, ChevronRight, Download } from '../../ui/icons';
 import { dm, dur, localDay, plural, type Stats } from './heat';
 
@@ -62,7 +62,7 @@ export function ScoreSheet({ stats, onOpen }: { stats: Stats; onOpen(id: string)
             {rows.map((p) => (
               <tr key={p.id} data-id={p.id}>
                 <td className="t-when num">{p.lastActivity ? dm(localDay(p.lastActivity)) : '–'}</td>
-                <td><button type="button" className="t-title" data-tip="Open in Practice" onClick={() => onOpen(p.id)}>{p.title}</button></td>
+                <td><button type="button" className="t-title" data-tip="Open in Practice" onClick={() => onOpen(p.id)}>{p.title}</button>{p.set && <> <Chip className="chip-weekly">Weekly</Chip></>}</td>
                 <td>{p.origin ? p.origin.site : topicName(p.topic)}</td>
                 <td>{p.origin ? <span className="dash">–</span> : <Level n={p.level} />}</td>
                 <td>{p.status === 'studied' || p.verdict ? <Verdict v={p.status === 'studied' ? 'studied' : p.verdict!}>{p.origin && p.verdict === 'AC' ? 'Samples pass' : undefined}</Verdict> : <span className="dash">–</span>}</td>

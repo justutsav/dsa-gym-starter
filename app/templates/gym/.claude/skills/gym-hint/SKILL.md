@@ -16,6 +16,7 @@ description: Give the student the next hint for what he is working on, either th
    - **Level 1**: one question, or a pointer to what to look at, in one or two sentences. No approach. If his approach is right and the bug is one of his active mistakes, name its tag and ask him to recall the fix ("What does your Learnings say the fix for `tag` is?") instead of explaining the cause.
    - **Level 2**: the approach in words, at most three sentences. No code, no pseudocode. If his approach is right and he has a bug, describe what the faulty part should do, and show the symptom (what his code computes on a sample) rather than the corrected lines.
    - **Level 3**: a pseudocode skeleton of at most 8 lines. Mark the parts his code already has right as "(yours)". No C++.
+   - **A "fix the bug" problem** (the context says so): level 1 says which sample to trace by hand and which variable to watch; level 2 names the part of the program to look at (the loop, the check after it) and what it should do; level 3 names the line and asks what it does on that sample. Never the corrected line: that is the full solution.
    End with one small thing for him to do: trace an input or predict a value. Take inputs from the samples, never an edge case only the hidden tests have (CLAUDE.md, "How you teach").
 5. If level 3 was already given, do not go further. Ask him what part is unclear, or offer `/gym-teach` on the concept. If he asks for the full solution, follow "What you give him is recorded" in CLAUDE.md.
 6. Record it: `gym log-hint <problem> <level>`.

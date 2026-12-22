@@ -27,6 +27,7 @@ export interface ProblemRow {
   lastActivity: string | null;
   source: Meta['source'] | null;
   origin: Meta['origin'] | null;
+  set: string | null; // a weekly set's key (shared/weekly.ts); null for a problem of the Problems list
 }
 
 export interface TopicRow {
@@ -150,6 +151,7 @@ export function computeStats(input: StatsInput): Stats {
         lastActivity: times[times.length - 1] ?? null,
         source: m.source ?? null,
         origin: m.origin ?? null,
+        set: m.set ?? null,
       };
     });
 
@@ -324,7 +326,8 @@ export function formatStats(s: Stats, topic?: string): string {
         (p.score !== null ? `, score ${p.score}` : '') +
         `, wrong ${p.wrong}, hints ${p.hints}, reveals ${p.reveals}` +
         (p.lastActivity ? `, last ${localDay(p.lastActivity)}` : '') +
-        `, title "${p.title}"`,
+        `, title "${p.title}"` +
+        (p.set ? ` [weekly ${p.set}]` : ''),
     );
   }
   if (!probs.length) out.push('  (none)');

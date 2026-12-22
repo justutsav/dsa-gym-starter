@@ -9,10 +9,11 @@ import '@xterm/xterm/css/xterm.css';
 import type React from 'react';
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { api, onMessage, send } from '../api';
+import { CLAUDE_MODELS, EFFORTS } from './Setup';
 import type { Boot } from '../App';
-import { BlockError, Button, Chip, confirmDialog, IconButton, Keys, Popover, Switch, toast, topicName } from '../ui';
+import { BlockError, Button, Chip, confirmDialog, IconButton, Keys, Menu, Popover, Switch, toast, topicName } from '../ui';
 import {
-  BotMessageSquare, CircleAlert, History, Lightbulb, Loader, Maximize2, MessageSquare, Minimize2, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Plus, RotateCw, ScanSearch, Send, Shapes, Sparkles,
+  BotMessageSquare, Check, CircleAlert, History, Lightbulb, Loader, Maximize2, MessageSquare, Minimize2, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Plus, RotateCw, ScanSearch, Send, Shapes, Sparkles,
   SquareTerminal, Unplug, X,
 } from '../ui/icons';
 import { Divider, isStringList, useStored } from '../util';
@@ -22,13 +23,28 @@ import { type VisualCard, Visuals } from './Visuals';
 import type { Side } from './layout';
 import { SHORTCUTS } from './shortcuts';
 
-export interface Status { available: boolean; running?: boolean; ready?: boolean; asks?: boolean; busy: boolean; pending?: string[]; reason?: string }
+interface Keyed { on: boolean; claude: boolean; model: string; effort: string } // server/coach.ts keyed()
+export interface Status { available: boolean; running?: boolean; ready?: boolean; asks?: false | 'account' | 'setup'; busy: boolean; pending?: string[]; reason?: string; keyed?: Keyed }
 interface TopicRow { topic: string; mastery: number; practised: boolean }
 export interface DockHandle { hint(): void; newProblem(): void }
 export interface TabInfo { id: string; title: string; live: boolean }
 const MAX_TABS = 3; // = MAX_TABS in server/tabs.ts
 
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+/** What the coach runs on: his own login or the saved API key, and on a Claude key its model and effort. A pick restarts the coach on it; the chat goes on. */
+function CoachModel({ on, claude, model, effort, busy }: Keyed & { busy: boolean }) {
+  const use = (key: boolean) => void (key === on || api('POST', 'coach-key', { on: key }).catch((err) => toast({ tone: 'error', message: `Could not change that: ${err.message}` })));
+  const pick = (m: string, e: string) => void ((m === model && e === effort) || api('POST', 'coach-model', { model: m, effort: e }).catch((err) => toast({ tone: 'error', message: `Could not change that: ${err.message}` })));
+  return (
+    <Menu className="dock-model" label={<span>{!on ? 'My plan' : !claude ? 'API key' : `API · ${model ? cap(model) : 'Model'} · ${effort ? cap(effort) : 'Effort'}`}</span>} variant="ghost" size="sm" up tip={!on ? 'The coach runs on your plan. Your API key stays saved' : !claude ? 'The coach runs on your API key' : `The coach runs on your API key: ${model ? cap(model) : 'default model'}, ${effort || 'default'} effort`} items={[
+      ...[false, true].map((key) => ({ label: key ? 'API key' : 'My plan', icon: key === on ? Check : undefined, note: 'runs on', disabled: busy, onSelect: () => use(key) })),
+      ...(!on || !claude ? [] : [...['', ...CLAUDE_MODELS].map((m) => ({ label: m ? cap(m) : 'Default model', icon: m === model ? Check : undefined, note: 'model', disabled: busy, onSelect: () => pick(m, effort) })),
+      ...['', ...EFFORTS].map((e) => ({ label: e ? cap(e) : 'Default effort', icon: e === effort ? Check : undefined, note: 'effort', disabled: busy, onSelect: () => pick(model, e) }))]),
+    ]} />
+  );
+}
+
 /** What the busy coach is doing, from the last thing asked of it. Typing into the terminal yourself shows "Working". */
 const VERB: Record<string, string> = { review: 'Reviewing', new: 'Writing a problem', hint: 'Writing a hint', visual: 'Drawing', resume: 'Resuming', restart: 'Starting' };
 
@@ -210,9 +226,11 @@ function dragTab(e: React.PointerEvent<HTMLElement>, drop: (from: number, to: nu
   for (const [type, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]] as const) addEventListener(type, f);
 }
 
-export function CoachDock({ ref, boot, problem, side, open, full, width, reviews, onToggle, onFull, onResize, onResizeTo, onResizeEnd, onReviews }: {
+const BESIDE_MIN = 2200; // px of window width from which the chat and a second panel both fit
+
+export function CoachDock({ ref, boot, problem, side, open, full, width, reviews, onToggle, onFull, onResize, onResizeTo, onResizeEnd, onReviews, onCoaches }: {
   ref?: React.Ref<DockHandle>; boot: Boot; problem: string | null; side: Side; open: boolean; full: boolean; width: number | null; reviews: boolean;
-  onToggle(): void; onFull(): void; onResize(delta: number): void; onResizeTo(x: number): void; onResizeEnd(): void; onReviews(on: boolean): void;
+  onToggle(): void; onFull(): void; onResize(delta: number): void; onResizeTo(x: number): void; onResizeEnd(): void; onReviews(on: boolean): void; onCoaches(): void;
 }) {
   const aside = useRef<HTMLElement>(null);
   const firstOpen = useRef(true);
@@ -236,8 +254,10 @@ export function CoachDock({ ref, boot, problem, side, open, full, width, reviews
   const [chatOk, setChatOk] = useState(true); // false: this agent's conversations cannot be read, its terminal is all there is
   const coachView = chatOk ? view : 'term';
   // The whole window (owner, 2026-12-15: "full screen chat ui is not good"): the chat keeps its reading column and the
-  // drawings or the advice stand beside it. A narrower window has no room for both: one column, as in the dock.
-  const beside = open && full && innerWidth >= 1200 && current === 'coach' && coachView === 'chat' && !!status.available && !!status.running;
+  // drawings or the advice stand beside it. Only on a big screen (owner, 2026-12-18: "only valid if the monitor is big
+  // otherwise it's becoming messy ... in the small screen it's only chat or only advice tab"): his 2560 monitor has both,
+  // his 1920 laptop one thing at a time, as in the dock.
+  const beside = open && full && innerWidth >= BESIDE_MIN && current === 'coach' && coachView === 'chat' && !!status.available && !!status.running;
   const [besideTab, setBesideTab] = useStored<'visuals' | 'advice'>('coach.beside', 'visuals', (v) => v === 'visuals' || v === 'advice');
   const adviceShown = current === 'advice' || (beside && besideTab === 'advice');
   const visualsShown = current === 'visuals' || (beside && besideTab === 'visuals');
@@ -250,6 +270,37 @@ export function CoachDock({ ref, boot, problem, side, open, full, width, reviews
     viewed.current = coachView;
     if (open && current === 'coach') focusTab('coach');
   }); // eslint-disable-line react-hooks/exhaustive-deps
+  // The chat box keeps the keyboard (owner, 2026-12-18: "always keep the cursor there ... it should be always be ready"):
+  // while the chat shows, a click or a scroll-bar drag anywhere in the dock gives it back, and so does a letter typed while
+  // nothing has the keyboard. Not while he selects text to copy, not in a field of the dock's own, not after a click in the
+  // page (his code), and never from a control reached with Tab.
+  const chatOn = useRef(false);
+  chatOn.current = open && current === 'coach' && coachView === 'chat';
+  const fullNow = useRef(full);
+  fullNow.current = full;
+  useEffect(() => { if (full && chatOn.current) focusTab('coach'); }, [full]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const FIELDS = 'input, textarea, select, [contenteditable]';
+    let inDock = true; // where the pointer was pressed last
+    const free = () => chatOn.current && !document.querySelector('dialog[open], .popover');
+    const down = (e: PointerEvent) => { inDock = !!aside.current?.contains(e.target as Node); };
+    const up = (e: PointerEvent) => {
+      if (!aside.current?.contains(e.target as Node)) return;
+      requestAnimationFrame(() => { // after the click did its work: a tab it opened, a popover, a field
+        if (free() && !document.activeElement?.matches(FIELDS) && getSelection()?.isCollapsed !== false) chat.current?.focus();
+      });
+    };
+    const key = (e: KeyboardEvent) => { // focus moves before the letter is typed, so the letter lands in the box
+      if (e.key.length !== 1 || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.defaultPrevented || !free()) return;
+      const a = document.activeElement;
+      if (!a || a === document.body ? !(inDock || fullNow.current) : !aside.current?.contains(a) || !!a.closest(`button, a, summary, [tabindex="0"], ${FIELDS}`)) return;
+      chat.current?.focus();
+    };
+    addEventListener('pointerdown', down, true);
+    addEventListener('pointerup', up, true);
+    addEventListener('keydown', key);
+    return () => { removeEventListener('pointerdown', down, true); removeEventListener('pointerup', up, true); removeEventListener('keydown', key); };
+  }, []);
   // Advice (2026-12-08): "New" while a card has changed since he last had the tab open
   const [adviceLatest, setAdviceLatest] = useState<string | null>(null);
   const [adviceSeen, setAdviceSeen] = useStored('advice.seen', 0, (v) => typeof v === 'number');
@@ -469,12 +520,13 @@ export function CoachDock({ ref, boot, problem, side, open, full, width, reviews
               {tabs.map((t) => <Term key={t.id} tab={t.id} open={open} shown={current === t.id} onTerm={onTerm} />)}
             </>
           )}
-          <Chat ref={chat} shown={current === 'coach' && coachView === 'chat'} status={status} onTerminal={() => setView('term')} beside={beside} onCard={showCard} onSupport={setChatOk} />
+          <Chat ref={chat} shown={current === 'coach' && coachView === 'chat'} status={status} onTerminal={() => setView('term')} onCoaches={onCoaches} beside={beside} onCard={showCard} onSupport={setChatOk} />
           <Advice shown={adviceShown} beside={beside} problem={problem} onLatest={setAdviceLatest} onCoach={() => pick('coach')} />
           <Visuals shown={visualsShown} beside={beside} problem={problem} onLatest={onVisual} off={!status.available} onDraw={(what) => void ask('visual', { text: what })} />
         </div>
         <footer className="dock-foot">
           <Switch checked={reviews} onChange={onReviews} tip="The coach reviews every submission">Auto-review</Switch>
+          {current === 'coach' && status.keyed && <CoachModel {...status.keyed} busy={status.busy} />}
           {current === 'coach' && status.available && (
             <div className="seg dock-view" role="group" aria-label="How the coach is shown">
               <button type="button" className={coachView === 'chat' ? 'is-on' : ''} aria-pressed={coachView === 'chat'} disabled={!chatOk} data-action="coach-view-chat"

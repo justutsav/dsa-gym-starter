@@ -89,6 +89,23 @@
 .vis-steps-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-3); min-width: 0; }
 .vis-stage { flex: 1 1 250px; }
 .vis-frame { display: grid; align-content: start; gap: var(--s-4); }
+/* a picture first (a tree, a scene) and room beside it: the other parts stand right of it; no room: under it, as ever */
+.vis-frame:has(> .vis-frame-rest) { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-4) var(--s-5); }
+.vis-frame:has(> .vis-frame-rest) > .vis-part { flex: none; max-width: 100%; }
+.vis-frame:has(> .vis-frame-rest) > .vis-scene { flex: 1 1 320px; }
+.vis-frame-rest { flex: 1 1 240px; display: grid; align-content: start; gap: var(--s-4); min-width: 0; }
+/* the loops of the open calls: one hue, the deeper the darker, each one step further in; a loop keeps its place while its call is closed */
+.vis-depth { position: relative; display: grid; justify-self: start; min-width: 0; padding: var(--s-1h) var(--s-2h) var(--s-1); margin-left: calc(var(--d, 0) * var(--s-4)); border: 1px solid var(--vis-depth); border-radius: var(--r-control); background: color-mix(in srgb, var(--vis-depth) 16%, transparent); }
+.vis-depth[data-depth="0"] { --vis-depth: var(--heat-4); }
+.vis-depth[data-depth="1"] { --vis-depth: var(--heat-3); }
+.vis-depth[data-depth="2"], .vis-depth[data-depth="3"] { --vis-depth: var(--heat-2); } /* heat-1 is too dark to see on the card: from the third loop on, the indent tells them apart */
+/* a line from the loop above into this one: it runs inside that loop's call. Its size counts on the gap between two loops being --s-4 */
+.vis-depth:not([data-depth="0"])::before { content: ''; position: absolute; right: calc(100% + 1px); bottom: 50%; width: calc(var(--s-4) - 8px); height: calc(50% + var(--s-4)); border: solid var(--vis-depth); border-width: 0 0 2px 2px; border-bottom-left-radius: var(--r-control); }
+.vis-depth .vis-label { color: var(--text); }
+.vis-depth .vis-arr { grid-template-rows: auto auto minmax(calc(var(--fs-meta) * 1.32 + 5px), auto); } /* the pointer's row is there before the loop has begun: the box keeps its height */
+.vis-depth.is-spare { visibility: hidden; }
+@keyframes vis-loop-in { from { opacity: 0; transform: translate(calc(-1 * var(--s-4)), calc(-1 * var(--s-3))); } }
+@media (prefers-reduced-motion: no-preference) { .vis-frame.is-on .vis-depth.is-new { animation: vis-loop-in var(--t-med) var(--ease) both; } }
 .vis-steps-ask[hidden] { display: none; }
 .vis-code { flex: 1 1 250px; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--ground); font: var(--fs-code) / 20px var(--mono); }
 .vis-code-lines { overflow-x: auto; padding: var(--s-1h) 0; -webkit-mask-image: linear-gradient(to left, transparent 0, black var(--vis-fade)); mask-image: linear-gradient(to left, transparent 0, black var(--vis-fade)); animation: vis-fade linear both; animation-timeline: scroll(self inline); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
@@ -174,6 +191,9 @@
 .vis-lines.is-big { gap: var(--s-5); }
 .vis-lines.is-big > div { gap: var(--s-1); }
 .vis-lines.is-big b { font-size: var(--fs-figure); letter-spacing: -0.02em; line-height: 1; }
+.vis-puzzle { display: grid; gap: 1px; max-width: 60ch; font-size: var(--fs-emph); }
+.vis-puzzle i { color: var(--text-3); font-size: var(--fs-label); font-style: normal; }
+.vis-puzzle span { color: var(--text); }
 .vis-why { display: grid; gap: var(--s-3); max-width: 60ch; font-size: var(--fs-emph); }
 .vis-why > div { display: grid; gap: 1px; }
 .vis-why i { color: var(--text-3); font-size: var(--fs-label); font-style: normal; }

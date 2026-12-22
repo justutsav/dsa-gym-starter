@@ -6,9 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { BROWSERS, browserName } from './browsers';
-import { type Contest, endsAt, liveContest, loadContests } from './contests';
+import { endsAt, liveContest } from './contests';
 import { SiteError, getJson, why } from './outside';
 import { APP_DIR, Lang, LcFn, Meta, P, PROBLEM_ID, Source, allTopics, isoLocal, javaType, listProblems, loadConfig, loadTaxonomy, starterFile, writeJson } from './store';
+import { checkSetKey } from './weekly';
 
 /** Where the window's button opens leetcode.com's sign-in page: the browser the gym reads the login from, or '' for his default one. */
 export interface SignIn { browser: string; name: string }
@@ -355,7 +356,8 @@ const TAGS: Record<string, string> = {
 const LEVEL: Record<string, number> = { Easy: 2, Medium: 3, Hard: 5 };
 
 /** Writes (or refreshes in place: same slug, same id) a LeetCode question as a gym problem. His workspace code is kept. */
-export function writeLeetCodeProblem(q: LcQuestion, opts: { why?: string; topic?: string } = {}) {
+export function writeLeetCodeProblem(q: LcQuestion, opts: { why?: string; topic?: string; set?: string } = {}) {
+  if (opts.set !== undefined) checkSetKey(opts.set);
   if (q.isPaidOnly) fail(`LeetCode ${q.questionFrontendId} "${q.title}" is a premium problem: the gym imports free problems only`);
   const snippetOf = (lang: Lang) => q.codeSnippets?.find((c) => c.langSlug === lang)?.code;
   const snippet = snippetOf('cpp');
@@ -368,6 +370,8 @@ export function writeLeetCodeProblem(q: LcQuestion, opts: { why?: string; topic?
   const known = allTopics(loadTaxonomy());
   if (opts.topic && !known.includes(opts.topic)) fail(`unknown topic "${opts.topic}". Run \`gym tags\` for the list.`);
   const old = listProblems().find((m) => m.source?.slug === q.titleSlug);
+  // a weekly set brings problems he has not done (spec: "never reusing a problem already in his gym")
+  if (opts.set && old) fail(`LeetCode ${q.questionFrontendId} "${q.title}" is already in the gym (${old.id}): pick another for the weekly set`);
   const mapped = q.topicTags.map((t) => TAGS[t.slug]).filter((t) => t && known.includes(t));
   const topics = [...new Set([...(opts.topic ? [opts.topic] : old?.topics ?? []), ...mapped])];
   if (!topics.length) fail(`none of LeetCode's tags for this problem is a gym topic: pass --topic (see \`gym tags\`)`);
@@ -389,7 +393,7 @@ export function writeLeetCodeProblem(q: LcQuestion, opts: { why?: string; topic?
     id, title: q.title, topics, level: LEVEL[q.difficulty] ?? 3,
     timeLimitMs: old?.timeLimitMs ?? limits.timeLimitMs, memoryLimitMb: old?.memoryLimitMb ?? limits.memoryLimitMb,
     checker: 'leetcode', targets: [], why: opts.why?.trim() || old?.why || `LeetCode ${q.questionFrontendId}`,
-    createdAt: old?.createdAt ?? isoLocal(), status: 'ready', source,
+    createdAt: old?.createdAt ?? isoLocal(), status: 'ready', source, set: opts.set ?? old?.set,
   };
   const tests = path.join(dir, 'tests');
   fs.mkdirSync(tests, { recursive: true });
@@ -459,7 +463,7 @@ export async function resolveSlug(ref: string): Promise<string> {
   return fail(`"${ref}" is not a LeetCode problem: give its slug (two-sum), number (1) or link`);
 }
 
-export async function importLeetCode(ref: string, opts: { why?: string; topic?: string } = {}) {
+export async function importLeetCode(ref: string, opts: { why?: string; topic?: string; set?: string } = {}) {
   const slug = await resolveSlug(ref.trim());
   const d = await gql('query q($s:String!){question(titleSlug:$s){questionId questionFrontendId title titleSlug difficulty content isPaidOnly topicTags{slug} codeSnippets{langSlug code} metaData exampleTestcaseList}}', { s: slug });
   if (!d?.question) fail(`LeetCode has no problem "${slug}"`);
@@ -502,43 +506,9 @@ async function login() {
 /** Is there a login, and in which browser? Reads no cookie value and asks LeetCode nothing. */
 export const loginStatus = () => readLogin('--check').then(({ browser }) => ({ browser, name: browserName(browser) }), (e: LcError) => ({ error: e.message, signIn: e.signIn }));
 
-// ---- no submissions to a live contest ---------------------------------------
-
-const contestSlugs = new Map<string, string[]>(); // a contest's problem slugs, once read
-async function readContestProblems(contest: string): Promise<string[]> {
-  const info = await http('GET', `https://leetcode.com/contest/api/info/${contest}/`, { referer: `https://leetcode.com/contest/${contest}/` });
-  if (!Array.isArray(info?.questions)) fail('no problem list');
-  return info.questions.map((q: { title_slug?: string }) => String(q.title_slug));
-}
-
-/**
- * The live LeetCode contest that has this problem, else null. The gym never sends code for a contest problem while its
- * contest runs, Run's custom input included (lcSubmit refuses every problem then). Fails closed: a live contest whose problem list cannot
- * be read blocks every LeetCode problem until it ends.
- */
-export async function liveContestOf(slug: string, now = Date.now(), contests: Contest[] = loadContests().list,
-  problemsOf: (contest: string) => Promise<string[]> = readContestProblems): Promise<string | null> {
-  for (const c of contests) {
-    if (c.platform !== 'leetcode' || Date.parse(c.start) > now || endsAt(c) <= now) continue;
-    let slugs = contestSlugs.get(c.id);
-    if (!slugs) {
-      try {
-        slugs = await problemsOf(c.id);
-        contestSlugs.set(c.id, slugs);
-      } catch {
-        return c.name; // unreadable: treat it as this problem's contest
-      }
-    }
-    if (slugs.includes(slug)) return c.name;
-  }
-  return null;
-}
-
 /** Sends `path` with his login, then polls LeetCode's check endpoint until the verdict is in. */
 async function judgeOnLeetCode(source: Source, lang: Lang, endpoint: 'interpret_solution' | 'submit', body: Record<string, unknown>) {
   if (!source.questionId) fail('This problem was imported before LeetCode Run existed: run `gym add-leetcode ' + source.slug + '` again.');
-  const contest = await liveContestOf(source.slug);
-  if (contest) fail(`${contest} is live and this may be one of its problems: the gym sends no code to LeetCode for it until the contest ends. Submit it on leetcode.com yourself.`);
   const c = await login();
   const h = {
     cookie: `LEETCODE_SESSION=${c.LEETCODE_SESSION}; csrftoken=${c.csrftoken}`, 'x-csrftoken': c.csrftoken,

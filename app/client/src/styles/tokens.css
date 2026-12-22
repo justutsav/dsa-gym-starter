@@ -55,6 +55,12 @@
   --re: #d592f2;   --re-bg: #302735;    /* runtime error */
   --ce: #2fae9d;   --ce-bg: #192a29;    /* compile error */
 
+  /* the ticket of an accepted LeetCode answer: the one thing made of paper, its ink is --on-accent (his pick, 2026-12-19) */
+  --paper: var(--accent);  --paper-ink-2: #55534d;  --paper-ac: #14774a; /* 6.8:1 and 4.9:1 on the paper */
+
+  /* the weekly set: its own colour on the rail and in its view, so he sees it at once (his ask, 2026-12-13); not a verdict */
+  --weekly: #c3e64f;
+
   /* type */
   /* preview: LeetCode problems (its own orange; its difficulty colours, on its problems only) */
   --lc: #ffa116; --lc-bg: #2e2416; --lc-easy: #2cbb5d; --lc-medium: #ffc01e; --lc-hard: #ff5b5b;
@@ -69,6 +75,7 @@
   --fs-title: 15px;   /* view title, small figures */
   --fs-object: 18px;  /* the name of the open thing, tile numbers */
   --fs-figure: 24px;  /* headline figures */
+  --fs-ticket: 34px;  /* the figures printed on the ticket */
   --fs-code: 12.5px;
 
   /* shape and space (4px base) */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { computeStats, StatsInput } from '../shared/stats';
+import { computeStats, formatStats, StatsInput } from '../shared/stats';
 import { DEFAULT_CONFIG, GymEvent, Meta, Mistake, Submission, Taxonomy } from '../shared/store';
 
 const taxonomy: Taxonomy = {
@@ -151,4 +151,11 @@ test('solved links: SmartInterviews only, each problem once a day, one without a
     smartinterviews: pf({ 'a@1': d, 'a@2': d, 'b@3': d, 'c@4': d, 'a@5': '2026-12-02' }, { 'a@2': page('u/a'), 'b@3': page('u/b') }),
   }), { [d]: { links: ['u/a', 'u/b'], noLink: 1 }, '2026-12-02': { links: [], noLink: 1 } });
   assert.deepEqual(solved({}), {});
+});
+
+test('a weekly set problem carries its key in the stats rows and the stats text; others carry null', () => {
+  const s = stats([{ ...meta('p0001-a', 1), set: '2026-12-18' }, meta('p0002-b', 1)], []);
+  assert.deepEqual(s.problems.map((p) => p.set), ['2026-12-18', null]);
+  assert.match(formatStats(s), /p0001-a \[binary-search L1\] new.*\[weekly 2026-12-18\]/);
+  assert.doesNotMatch(formatStats(s), /p0002-b.*\[weekly/);
 });

@@ -1,11 +1,11 @@
 // The note panel beside the graph: the open node rendered (breadcrumb, title, actions, markdown, file path, Ask the coach),
 // or its editor (title, toolbar, Write | Preview, markdown source with line numbers, Unsaved, Cancel / Save).
 import type React from 'react';
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BlockError, Button, IconButton, Markdown, Menu, openDialog, Popover, ProblemRefs, toast } from '../../ui';
 import { setNoteImage, setNoteTask } from '../../ui/Markdown';
 import {
-  Bold, BookmarkPlus, BotMessageSquare, ChevronRight, Code, Eye, FileText, GitBranchPlus, ImagePlus, Link, List, ListChecks, Move, Pencil, RefreshCw, SquareCode, TextAlignStart, Trash2, WrapText,
+  ArrowLeft, ArrowRight, Bold, BookmarkPlus, BotMessageSquare, ChevronRight, Code, Eye, FileText, GitBranchPlus, ImagePlus, Link, List, ListChecks, Move, Pencil, RefreshCw, SquareCode, TextAlignStart, Trash2, WrapText,
 } from '../../ui/icons';
 import { useStored } from '../../util';
 import { savedGlyph } from './Graph';
@@ -40,12 +40,10 @@ function Crumbs({ trail }: { trail: string[] }) {
   );
 }
 
-export function NoteView({ node, trail, onEdit, onAddChild, onAddBelow, onMove, onOut, onDelete, onSelect, onWrite, onAsk, onBody }: {
-  node: TNode; trail: string[]; onEdit(): void; onAddChild(): void; onAddBelow(): void; onMove(d: -1 | 1): void; onOut(): void; onDelete(): void;
-  onSelect(id: string): void; onWrite(n: TNode): void; onAsk(): void;
-  /** The note's text with one image link changed (a new width or side): saved at once. */
-  onBody(body: string, what: string): void;
-}) {
+type OnBody = (n: TNode, body: string, what: string) => void;
+
+/** A note's text. An image is changed where it is read: its corner drags to a new width, the bar on it picks where the text goes. */
+function NoteText({ node, onBody }: { node: TNode; onBody: OnBody }) {
   // an image being resized by its grip: where the drag began and how wide it was (a right-hand image grows leftwards)
   const grip = useRef<{ box: HTMLElement; src: string; k: number; x: number; w: number; dir: number; was: string } | null>(null);
   const imgOf = (t: EventTarget) => {
@@ -55,8 +53,6 @@ export function NoteView({ node, trail, onEdit, onAddChild, onAddBelow, onMove, 
     const k = [...box.closest('.md')!.querySelectorAll<HTMLElement>('.md-img')].filter((b) => b.dataset.src === src).indexOf(box);
     return { box, src, k };
   };
-  const siblings = node.parent ? node.parent.children.length : 0;
-  const i = node.path[node.path.length - 1] ?? 0;
   const body = node.body.trim();
   // An image set beside the text takes the line for itself when its width leaves the text under 190px (ui.css, .md-img-left).
   // Its bar then says what is on screen: own line filled, the chosen side kept as a ring (a bar that still lit "text beside
@@ -77,9 +73,97 @@ export function NoteView({ node, trail, onEdit, onAddChild, onAddBelow, onMove, 
     return () => ro.disconnect();
   }, [body]);
   return (
+    <div className="img-edit" ref={pics}
+      onPointerDown={(e) => {
+        const im = (e.target as Element).closest('.md-img-grip') && imgOf(e.target);
+        if (!im) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        im.box.classList.add('is-sizing');
+        grip.current = { ...im, x: e.clientX, w: im.box.offsetWidth, dir: im.box.classList.contains('md-img-right') ? -1 : 1, was: im.box.style.getPropertyValue('--w') };
+      }}
+      onPointerMove={(e) => { const g = grip.current; if (!g) return; g.box.style.setProperty('--w', `${Math.max(64, Math.round(g.w + g.dir * (e.clientX - g.x)))}px`); mark(); }}
+      onPointerUp={() => {
+        const g = grip.current;
+        grip.current = null;
+        if (!g) return;
+        g.box.classList.remove('is-sizing');
+        if (Math.abs(g.box.offsetWidth - g.w) > 3) onBody(node, setNoteImage(node.body, g.src, g.k, { w: g.box.offsetWidth }), 'resized an image'); // offsetWidth: what the pane let it be
+        else { g.box.style.setProperty('--w', g.was); mark(); } // a touch, not a drag: no width is left behind ('' takes the property away)
+      }}
+      onPointerCancel={() => { const g = grip.current; grip.current = null; g?.box.classList.remove('is-sizing'); g?.box.style.setProperty('--w', g.was); mark(); }}
+      onClick={(e) => {
+        const t = e.target as Element, im = imgOf(e.target);
+        const side = t.closest<HTMLElement>('[data-wrap]:not([aria-pressed="true"])')?.dataset.wrap; // the side it has already: nothing to write
+        if (side && im) onBody(node, setNoteImage(node.body, im.src, im.k, { align: side === 'block' ? null : side as 'left' | 'right' }), 'moved an image');
+        // a picture in a narrow note is too small to read: a click on it, or the bar's last button, shows it large
+        const pic = t.closest('[data-larger]') || t.matches('.md-img > img') ? im?.box.querySelector('img') : null;
+        if (pic) void openDialog({ title: pic.alt && pic.alt !== 'image' ? pic.alt : 'Picture', render: (close) => <><img className="img-view" src={pic.src} alt={pic.alt} /><div className="buttons"><Button kbd="Esc" onClick={() => close(null)}>Close</Button></div></> });
+      }}>
+      <Markdown text={body} inlineColors onTask={(k, on) => onBody(node, setNoteTask(node.body, k, on), on ? 'ticked an item' : 'cleared an item')} />
+    </div>
+  );
+}
+
+/** The branches under a note, one row each: its facts as marks, or a place to start writing when it is empty. A click opens
+ *  the row in place, like a dropdown (his ask, 2026-12-20); the arrow at its end opens the branch as a page of its own. */
+function Kids({ nodes, ...p }: {
+  nodes: TNode[]; open: string[]; came: string | null; onToggle(id: string): void; onEnter(id: string): void; onWrite(n: TNode): void; onBody: OnBody;
+}) {
+  return (
+    <div className="note-kids" aria-label="Branches">
+      {nodes.map((c) => {
+        const b = c.body.trim(), open = p.open.includes(c.id), empty = !b && !c.children.length;
+        const solved = c.problems.filter((x) => x.status === 'solved').length;
+        return (
+          <Fragment key={c.id}>
+            <div className="note-kid" data-kid={c.id}>
+              <button type="button" className="note-kid-title" aria-expanded={open} autoFocus={c.id === p.came} onClick={() => p.onToggle(c.id)}>
+                <ChevronRight className="fold-arrow" aria-hidden="true" />{c.title}
+                {hasProse(b) && !c.problems.length && <TextAlignStart className="node-mark" aria-label="has prose" />}
+                {hasCode(b) && <Code className="node-mark" aria-label="has code" />}
+                {c.problems.length > 0 && <span className="node-fig num" aria-label={`${solved} of ${c.problems.length} saved problems solved`}><i className={`glyph glyph-${savedGlyph(solved, c.problems.length)}`} aria-hidden="true" />{solved}/{c.problems.length}</span>}
+                {c.children.length > 0 && <span className="ol-count num" aria-label={`${c.children.length} branches`}>{c.children.length}</span>}
+              </button>
+              {empty && !open && <button type="button" className="note-blank note-write" onClick={() => p.onWrite(c)}><Pencil aria-hidden="true" />Write</button>}
+              <IconButton icon={ArrowRight} label="Open as a page" aria-label={`Open ${c.title} as a page`} onClick={() => p.onEnter(c.id)} />
+            </div>
+            {open && (
+              <div className="note-kid-in">
+                {b && <NoteText node={c} onBody={p.onBody} />}
+                {empty && <button type="button" className="note-blank" onClick={() => p.onWrite(c)}><Pencil aria-hidden="true" />Empty · write here</button>}
+                {c.children.length > 0 && <Kids {...p} nodes={c.children} />}
+              </div>
+            )}
+          </Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
+export function NoteView({ node, trail, onEdit, onAddChild, onAddBelow, onMove, onOut, onDelete, onWrite, onAsk, onBody, open, onToggle, back, onBack, onEnter }: {
+  node: TNode; trail: string[]; onEdit(): void; onAddChild(): void; onAddBelow(): void; onMove(d: -1 | 1): void; onOut(): void; onDelete(): void;
+  onWrite(n: TNode): void; onAsk(): void;
+  /** The text of this note, or of a branch open in place under it, with one image link or checklist box changed: saved at once. */
+  onBody: OnBody;
+  /** The rows open in place, by id. */
+  open: string[]; onToggle(id: string): void;
+  /** The page Back comes out on (none on a topic); `onEnter` opens a row as a page. */
+  back: TNode | null; onBack(): void; onEnter(id: string): void;
+}) {
+  const came = useRef<string | null>(null); // the page Back came out of: its row takes the focus, so he is where he left
+  useEffect(() => { came.current = null; }, [node.id]);
+  const siblings = node.parent ? node.parent.children.length : 0;
+  const i = node.path[node.path.length - 1] ?? 0;
+  const body = node.body.trim();
+  return (
     <section className="note panel" aria-label="Note">
       <header className="note-head">
-        <Crumbs trail={trail} />
+        <div className="note-up">
+          {back && <Button size="sm" icon={ArrowLeft} tip={`Back to ${back.title}`} data-action="note-back" onClick={() => { came.current = node.id; onBack(); }}>Back</Button>}
+          <Crumbs trail={trail} />
+        </div>
         <div className="note-title-row">
           <h2 className="note-title" data-tip={node.title.length > 60 ? node.title : undefined}>{node.title}</h2>
           <Button size="sm" icon={Pencil} kbd="E" onClick={onEdit}>Edit</Button>
@@ -97,60 +181,14 @@ export function NoteView({ node, trail, onEdit, onAddChild, onAddBelow, onMove, 
           <IconButton icon={Trash2} label={node.depth ? 'Delete' : 'Delete topic'} kbd="Del" onClick={onDelete} />
         </div>
       </header>
-      <div className="note-body">
+      <div className="note-body" key={node.id /* a page starts at its top */}>
         {body ? (
-          // an image is changed where it is read: its corner drags to a new width, the bar on it picks where the text goes
-          <div className="img-edit" ref={pics}
-            onPointerDown={(e) => {
-              const im = (e.target as Element).closest('.md-img-grip') && imgOf(e.target);
-              if (!im) return;
-              e.preventDefault();
-              e.currentTarget.setPointerCapture(e.pointerId);
-              im.box.classList.add('is-sizing');
-              grip.current = { ...im, x: e.clientX, w: im.box.offsetWidth, dir: im.box.classList.contains('md-img-right') ? -1 : 1, was: im.box.style.getPropertyValue('--w') };
-            }}
-            onPointerMove={(e) => { const g = grip.current; if (!g) return; g.box.style.setProperty('--w', `${Math.max(64, Math.round(g.w + g.dir * (e.clientX - g.x)))}px`); mark(); }}
-            onPointerUp={() => {
-              const g = grip.current;
-              grip.current = null;
-              if (!g) return;
-              g.box.classList.remove('is-sizing');
-              if (Math.abs(g.box.offsetWidth - g.w) > 3) onBody(setNoteImage(node.body, g.src, g.k, { w: g.box.offsetWidth }), 'resized an image'); // offsetWidth: what the pane let it be
-              else { g.box.style.setProperty('--w', g.was); mark(); } // a touch, not a drag: no width is left behind ('' takes the property away)
-            }}
-            onPointerCancel={() => { const g = grip.current; grip.current = null; g?.box.classList.remove('is-sizing'); g?.box.style.setProperty('--w', g.was); mark(); }}
-            onClick={(e) => {
-              const t = e.target as Element, im = imgOf(e.target);
-              const side = t.closest<HTMLElement>('[data-wrap]:not([aria-pressed="true"])')?.dataset.wrap; // the side it has already: nothing to write
-              if (side && im) onBody(setNoteImage(node.body, im.src, im.k, { align: side === 'block' ? null : side as 'left' | 'right' }), 'moved an image');
-              // a picture in a narrow note is too small to read: a click on it, or the bar's last button, shows it large
-              const pic = t.closest('[data-larger]') || t.matches('.md-img > img') ? im?.box.querySelector('img') : null;
-              if (pic) void openDialog({ title: pic.alt && pic.alt !== 'image' ? pic.alt : 'Picture', render: (close) => <><img className="img-view" src={pic.src} alt={pic.alt} /><div className="buttons"><Button kbd="Esc" onClick={() => close(null)}>Close</Button></div></> });
-            }}>
-            <Markdown text={body} inlineColors onTask={(k, on) => onBody(setNoteTask(node.body, k, on), on ? 'ticked an item' : 'cleared an item')} />
-          </div>
-        ) : (node.depth > 0 || !node.children.length) && (
+          <NoteText node={node} onBody={onBody} />
+        ) : !node.children.length && (
           <button type="button" className="note-blank" onClick={onEdit}><Pencil aria-hidden="true" />Empty · write here<kbd className="kbd">E</kbd></button>
         )}
         {node.children.length > 0 && (
-          // one row per branch: its facts as marks, or a place to start writing when it is empty
-          <div className="note-kids" aria-label="Branches">
-            {node.children.map((c) => {
-              const b = c.body.trim();
-              const solved = c.problems.filter((p) => p.status === 'solved').length;
-              return (
-                <div key={c.id} className="note-kid">
-                  <button type="button" className="note-kid-title" onClick={() => onSelect(c.id)}><ChevronRight aria-hidden="true" />{c.title}</button>
-                  {hasProse(b) && !c.problems.length && <TextAlignStart className="node-mark" aria-label="has prose" />}
-                  {hasCode(b) && <Code className="node-mark" aria-label="has code" />}
-                  {c.problems.length > 0 && <span className="node-fig num" aria-label={`${solved} of ${c.problems.length} saved problems solved`}><i className={`glyph glyph-${savedGlyph(solved, c.problems.length)}`} aria-hidden="true" />{solved}/{c.problems.length}</span>}
-                  {c.children.length > 0 && <span className="ol-count num" aria-label={`${c.children.length} branches`}>{c.children.length}</span>}
-                  <span className="space" />
-                  {!b && !c.children.length && <button type="button" className="note-blank note-write" onClick={() => onWrite(c)}><Pencil aria-hidden="true" />Write</button>}
-                </div>
-              );
-            })}
-          </div>
+          <Kids nodes={node.children} open={open} came={came.current} onToggle={onToggle} onEnter={onEnter} onWrite={onWrite} onBody={onBody} />
         )}
       </div>
       <footer className="note-foot">

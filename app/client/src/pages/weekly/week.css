@@ -1,0 +1,95 @@
+/* His week on top of Weekly: the trail (wt-) and the player behind each stop (wp-). Lime = where he is and has walked,
+   green with a check = done, as in the rest of the app. */
+.wt-panel { flex: none; overflow: hidden; }
+.wt-head { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.wt-acts { display: flex; gap: 8px; min-width: 0; margin-left: auto; }
+
+.wt { position: relative; overflow: hidden; background: var(--ground); }
+.wt-land { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wt-land path { fill: none; stroke: var(--hover); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.wt-way { position: absolute; inset: 0; fill: none; stroke-linecap: round; }
+.wt-way path { stroke: var(--text-3); stroke-width: 4; stroke-dasharray: 1 13; }
+.wt-way .is-walked { stroke: var(--weekly); stroke-width: 5; stroke-dasharray: none; }
+.wt ol { margin: 0; padding: 0; list-style: none; }
+.wt li { position: absolute; transform: translateX(-50%); display: grid; justify-items: center; }
+.wt-stop { position: relative; display: grid; justify-items: center; gap: 6px; max-width: 100%; margin-top: -26px; border-radius: var(--r-control); color: var(--text); cursor: pointer; }
+.wt-watch.wt-stop { margin-top: -41px; }
+.wt-mark { position: relative; display: grid; place-items: center; width: 52px; height: 52px; border: 2px solid var(--accent); border-radius: 50%; background: var(--ground); transition: background var(--t-fast); }
+.wt-mark > svg { width: 22px; height: 22px; }
+.wt-stop:hover .wt-mark { background: var(--hover); }
+.wt-contest .wt-mark, .wt-set .wt-mark, .wt-note .wt-mark { border-radius: var(--r-panel); }
+.wt-set .wt-mark { color: var(--weekly); } /* its icon only: a lime frame means where he is */
+.wt-watch .wt-mark { display: block; width: 134px; height: auto; border: 4px solid var(--paper); border-radius: var(--r-cell); }
+li:nth-child(3n + 1) .wt-watch .wt-mark { rotate: -3deg; }
+li:nth-child(3n + 2) .wt-watch .wt-mark { rotate: 2.5deg; }
+li:nth-child(3n) .wt-watch .wt-mark { rotate: -2deg; }
+.wt-stop.is-now .wt-mark { outline: 4px solid var(--weekly); outline-offset: 0; }
+.wt-stop.is-done:not(.wt-watch) .wt-mark { border-color: var(--ac); background: var(--ac); color: var(--on-accent); }
+.wt-stop.is-done .vid-pic { opacity: 0.55; }
+.wt-stop.is-done .vid-play { display: none; }
+.wt-ok { position: absolute; right: -12px; top: -12px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--ac); color: var(--on-accent); }
+.wt-ok svg { width: 15px; height: 15px; stroke-width: 3; }
+.wt-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding: 1px 6px; border-radius: var(--r-chip); background: var(--ground); font-size: var(--fs-emph); font-weight: 600; line-height: 1.25; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.wt-at { margin-top: -5px; padding: 0 6px; border-radius: var(--r-chip); background: var(--ground); color: var(--text-2); font-size: var(--fs-label); }
+.is-done > .wt-name { color: var(--text-2); }
+.wt-day { position: absolute; bottom: calc(100% + 7px); z-index: 1; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: var(--r-chip); background: var(--raised); font-size: var(--fs-label); font-weight: 600; line-height: 18px; white-space: nowrap; }
+.wt-day.is-today { border-color: var(--weekly); background: var(--weekly); color: var(--on-accent); }
+.wt-day.is-again { border-color: transparent; background: var(--ground); color: var(--text-2); } /* a day that goes on in the next row */
+.wt-flag { position: absolute; width: 32px; height: 32px; margin: -28px 0 0 -7px; color: var(--weekly); fill: currentColor; }
+
+.wt-none { display: grid; justify-items: center; align-content: center; gap: 22px; height: 176px; }
+.wt-none ol { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); width: min(100%, 900px); }
+.wt-none li { position: static; transform: none; gap: 6px; color: var(--text-2); font-size: var(--fs-label); }
+.wt-none i { width: 34px; height: 34px; border: 2px dashed var(--line-strong); border-radius: 50%; background: var(--ground); }
+.wt-none .btn { position: relative; }
+
+/* ---- the player ---- */
+.wp { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 30%, 380px); }
+.wp-main { min-width: 0; container: wp / inline-size; }
+.wp-stage { background: var(--ground); }
+.wp-stage > * { width: 100%; aspect-ratio: 16 / 9; max-height: calc(100vh - 230px); }
+.wp-cover { display: block; cursor: pointer; }
+.wp-cover:focus-visible { outline: none; } /* its ring is on the play disc: the picture may be as light as the ring */
+.wp-cover:focus-visible .vid-play svg { outline: 3px solid var(--accent); outline-offset: -8px; }
+.wp-cover .vid-pic { width: 100%; height: 100%; aspect-ratio: auto; }
+.wp-cover .vid-pic img { object-fit: contain; }
+.wp-cover .vid-play svg { width: 34px; height: 34px; padding: 20px 17px 20px 23px; }
+.wp-cover .vid-len { right: 10px; bottom: 10px; padding: 2px 7px; font-size: var(--fs-body); }
+.wp-flat { display: grid; place-content: center; justify-items: center; gap: 18px; padding: 16px; text-align: center; }
+.wp-flat > svg { width: 64px; height: 64px; stroke-width: 1.4; color: var(--text-2); }
+.wp-flat.wt-set > svg { color: var(--weekly); }
+.wp-flat > b { max-width: 22em; font-size: var(--fs-figure); font-weight: 600; line-height: 1.2; text-wrap: balance; overflow-wrap: anywhere; }
+.wp-flat > span { margin-top: -10px; color: var(--text-2); font-size: var(--fs-title); }
+.wp-foot { display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.wp-what { display: grid; gap: 2px; min-width: 0; }
+.wp-what b { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.wp-what small { color: var(--text-2); font-size: var(--fs-label); }
+.wp-what small > span + span::before { content: ' · '; }
+.wp-what small svg { width: 13px; height: 13px; margin-right: 3px; vertical-align: -2px; color: var(--ac); }
+.wp-what a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.wp-foot .wp-what { margin-right: auto; }
+.wp-foot .wp-what b { font-size: var(--fs-object); }
+.wp-next { overflow: hidden; max-width: 260px; text-overflow: ellipsis; }
+.wp-foot .wp-next { display: inline-block; vertical-align: bottom; white-space: pre; }
+@container wp (max-width: 680px) { .wp-foot .wp-next { display: none; } } /* the word alone; the name is in its tooltip */
+@container view (max-width: 700px) { .wt-acts .wp-next { max-width: 180px; } }
+.wp-list { position: relative; height: 0; min-height: 100%; overflow-y: auto; margin: 0; padding: 4px 8px 12px; border-left: 1px solid var(--line); list-style: none; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.wp-day { padding: 12px 8px 4px; color: var(--text-2); font-size: var(--fs-label); font-weight: 600; }
+.wp-day.is-today { color: var(--weekly); }
+.wp-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; padding: 6px 8px; border-radius: var(--r-control); color: var(--text); text-align: left; cursor: pointer; }
+.wp-row:hover { background: var(--hover); }
+.wp-row[aria-current] { background: var(--line); }
+.wp-art { display: grid; place-items: center; width: 92px; height: 52px; overflow: hidden; border-radius: var(--r-chip); background: var(--raised); color: var(--text-2); }
+.wp-art .vid-pic { width: 100%; }
+.wp-art .vid-play { display: none; }
+.wp-art > svg { width: 22px; height: 22px; }
+.wt-set .wp-art { color: var(--weekly); }
+.wp-row.is-done :is(b, small) { color: var(--text-3); }
+.wp-row.is-done .vid-pic { opacity: 0.55; }
+.wp-ok { width: 16px; height: 16px; color: var(--ac); }
+@container view (max-width: 800px) { /* the list goes under the player */
+  .wp { grid-template-columns: minmax(0, 1fr); }
+  .wp-list { height: auto; min-height: 0; max-height: 340px; border-left: 0; border-top: 1px solid var(--line); }
+}
+
+::view-transition-group(week-pick) { animation-duration: 320ms; animation-timing-function: var(--ease); }

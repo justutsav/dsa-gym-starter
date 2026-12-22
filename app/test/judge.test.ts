@@ -1,6 +1,6 @@
 import './env';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { before, test } from 'node:test';
@@ -8,7 +8,7 @@ import { buildSeedProblems, initGym } from '../launcher/init';
 import { openProblem, revealFailingTest, runSamples, submit } from '../shared/actions';
 import { compile, judge, outputsMatch } from '../shared/judge';
 import { buildProblem, newProblem } from '../shared/problems';
-import { APP_DIR, GYM_DIR, P, codeLang, loadEvents, loadMeta, loadMistakes, loadState, loadSubmissions, readCode } from '../shared/store';
+import { APP_DIR, GYM_DIR, P, STARTER_CODE, codeLang, loadEvents, loadMeta, loadMistakes, loadState, loadSubmissions, readCode, readJson, writeJson } from '../shared/store';
 
 const P1 = 'p0001-find-in-sorted';
 const SEEDS = [P1, 'p0002-first-and-last-sorted', 'p0003-count-in-sorted'];
@@ -291,6 +291,66 @@ test('build-problem: hand-typed outputs are replaced, a passing naive fails the 
   w('tests/08-max.in', '49\n');
   w('problem.md', '(The statement, in plain words.)\n\n## Input Format\n');
   await assert.rejects(buildProblem(id), /draft placeholder text/);
+});
+
+test('build-problem: a fix-the-bug starter compiles cleanly, fails a test and passes one; his code starts from it', async () => {
+  const dir = newProblem('double-it-bug', 'math-basics', 1, '2026-12-18');
+  const id = path.basename(dir);
+  const w = (f: string, s: string) => fs.writeFileSync(path.join(dir, f), s);
+  w('problem.md', 'Print twice the number. The code you start from has one bug: find it and fix it.\n\n## Input Format\n\nOne integer.\n');
+  w('meta.json', JSON.stringify({ ...loadMeta(id), why: 'Spot the bug.' }));
+  fs.rmSync(path.join(dir, 'approach.md'));
+  const sol = '#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    long long x;\n    cin >> x;\n    cout << 2 * x << "\\n";\n    return 0;\n}\n';
+  w('ref/solution.cpp', sol);
+  ['sample-1', 'sample-2', '01-min', '02-a', '03-b', '04-c', '05-d', '06-e', '07-f', '08-max'].forEach((n, i) => w(`tests/${n}.in`, `${i * 7}\n`));
+  assert.equal(readCode(id), STARTER_CODE);
+  const buggy = sol.replace('2 * x', 'x * x'); // right for 0 only
+  w('starter.cpp', buggy);
+  await assert.rejects(buildProblem(id), /missing ref\/bug\.md/); // the coach's own record of the planted bug
+  w('ref/bug.md', 'Line 7: x * x, should be 2 * x.\n');
+  await buildProblem(id);
+  assert.equal(loadMeta(id).status, 'ready');
+  assert.equal(readCode(id), buggy, 'his editor opens on the planted code');
+  w('starter.cpp', sol);
+  await assert.rejects(buildProblem(id), /starter\.cpp passes every test/);
+  w('starter.cpp', '#include <bits/stdc++.h>\nint main() { return 0; }\n');
+  await assert.rejects(buildProblem(id), /starter\.cpp fails every test/);
+  w('starter.cpp', buggy.replace('long long x;', 'long long x, unused;'));
+  await assert.rejects(buildProblem(id), /starter\.cpp compiles with warnings/);
+  w('starter.cpp', buggy.replace('return 0;', 'return 0'));
+  await assert.rejects(buildProblem(id), /starter\.cpp does not compile/);
+  // a Java coder starts from starter.java: the same check, and without it his editor would open on an empty program
+  w('starter.cpp', buggy);
+  const config = readJson<object>(P.config(), {});
+  writeJson(P.config(), { ...config, language: 'java' });
+  await assert.rejects(buildProblem(id), /he codes in Java: .*starter\.java/);
+  fs.rmSync(path.join(dir, 'starter.cpp'));
+  const java = (answer: string) => `import java.io.*;\n\npublic class Main {\n    public static void main(String[] args) throws IOException {\n        long x = Long.parseLong(new BufferedReader(new InputStreamReader(System.in)).readLine().trim());\n        System.out.println(${answer});\n    }\n}\n`;
+  w('starter.java', java('2 * x'));
+  await assert.rejects(buildProblem(id), /starter\.java passes every test/);
+  w('starter.java', java('x * x'));
+  await buildProblem(id);
+  assert.equal(readCode(id, 'java'), java('x * x'));
+  writeJson(P.config(), config);
+  await assert.rejects(buildProblem(id), /he codes in C\+\+: .*starter\.cpp/);
+  fs.rmSync(path.join(dir, 'starter.java'));
+  await assert.rejects(buildProblem(id), /no starter/); // the statement would speak of code he never sees
+});
+
+test('several processes compiling the same new code at once each get a whole program (the cleanup makes cold compiles common)', async () => {
+  const code = `int main() { return 7; } // ${process.pid} ${Date.now()} ${Math.random()}`;
+  const child = `const { compile } = require(${JSON.stringify(path.join(__dirname, '..', 'shared', 'judge.js'))});
+    const c = compile(process.argv[1]);
+    const r = require('node:child_process').spawnSync(c.bin);
+    process.stdout.write(c.ok && r.status === 7 ? 'ok' : 'bad ok=' + c.ok + ' status=' + r.status + ' ' + (r.error || ''));`;
+  const outs = await Promise.all(Array.from({ length: 8 }, () => new Promise<string>((done) => {
+    const p = spawn(process.execPath, ['-e', child, code], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.on('close', () => done(out));
+  })));
+  assert.deepEqual(outs, Array(8).fill('ok'));
+  assert.equal(fs.readdirSync(path.dirname(path.dirname(compile(code).bin))).filter((n) => n.endsWith('.tmp')).length, 0, 'no build folder left behind');
 });
 
 test('gym trace runs one C++ file of the gym under the judge and prints what it printed', () => {

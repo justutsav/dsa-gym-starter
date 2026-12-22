@@ -7,7 +7,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 // Started as a Claude tab (server/tabs.ts passes --session-id or --resume): his own Claude Code has no gym hooks.
-const asTab = process.argv.includes('--session-id') || process.argv.includes('--resume');
+const print = process.argv.includes('-p'); // one message of server/printer.ts
+const asTab = !print && (process.argv.includes('--session-id') || process.argv.includes('--resume'));
 const gym = (input, ...a) => {
   if (asTab) return '';
   try {
@@ -17,6 +18,25 @@ const gym = (input, ...a) => {
   }
 };
 const say = (s) => process.stdout.write(s + '\n');
+if (process.env.GYM_QUIET) { // the recording after an answer, which he does not see
+  fs.appendFileSync('recorded.jsonl', JSON.stringify(process.argv.slice(process.argv.indexOf('-p') + 1)) + '\n');
+  process.exit(0);
+}
+if (print) {
+  const out = (o) => say(JSON.stringify(o));
+  const text = JSON.parse(fs.readFileSync(0, 'utf8')).message.content.map((c) => (c.type === 'text' ? c.text : `[${c.source.media_type}]`)).join(' ');
+  out({ type: 'system', subtype: 'init', session_id: 'stub-print' });
+  gym({ hook_event_name: 'UserPromptSubmit', prompt: text }, 'context');
+  out({ type: 'assistant', message: { content: [{ type: 'text', text: `PRINT ${JSON.stringify(process.argv.slice(2).filter((a) => !a.includes('apiKeyHelper')))} GOT ${text}` }] } });
+  if (text.includes('STUB-BROKE')) {
+    out({ type: 'result', is_error: true, result: 'Credit balance is too low' });
+    process.exit(1);
+  }
+  if (text.includes('STUB-SLOW')) execFileSync('sleep', ['30']);
+  gym({ hook_event_name: 'Stop', last_assistant_message: 'x' }, 'coach-idle');
+  out({ type: 'result', is_error: false, result: 'x' });
+  process.exit(0);
+}
 // The chat view reads the conversation file Claude Code keeps and its hooks name (server/chat.ts). With CLAUDE_CONFIG_DIR
 // set (test/ui/serve.js does), the stub keeps one of the same line shapes (measured on 2.1.347): --continue goes on with
 // the newest, anything else starts a new one. Not in the gym's own folder of that store: the server reads that one to
@@ -42,6 +62,10 @@ setTimeout(() => {
   gym(hook({ hook_event_name: 'SessionStart' }), 'coach-idle');
   say('IDLE-MARKED');
 }, Number(process.env.STUB_START_DELAY || 0));
+
+// a chat of another login (a file `other-account` in the gym): Claude Code asks first, and its copy is a chat of another name
+let asking = process.argv.includes('--continue') && fs.existsSync('other-account');
+if (asking) setTimeout(() => say('This session belongs to another account'), Number(process.env.STUB_START_DELAY || 0) + 300);
 
 let line = '';
 let images = []; // files whose path was pasted: Claude Code attaches such an image and writes "[Image #n]" in the prompt
@@ -78,6 +102,12 @@ function work() {
 process.stdin.setRawMode(true);
 let input = '';
 process.stdin.on('data', (d) => {
+  if (asking) {
+    if (d.toString() !== '\x1b[B') return say(`MENU GOT ${JSON.stringify(d.toString())}`);
+    asking = false;
+    say('Copied to API key');
+    return void gym({ hook_event_name: 'SessionStart', transcript_path: '/nowhere/copy.jsonl' }, 'coach-idle');
+  }
   input += d.toString();
   while (input) {
     if (input.startsWith('\x1b[200~')) { // a bracketed paste

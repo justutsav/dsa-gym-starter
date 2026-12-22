@@ -1,12 +1,13 @@
 import { TEST_CONFIG_HOME } from './env';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { initGym } from '../launcher/init';
 import { coachEnv } from '../server/coach';
 import { agentLaunch } from '../shared/agent';
-import { keyFile, keyHint, readOpenRouterKey, saveOpenRouterKey } from '../shared/openrouter';
+import { claudeKeyArgs, keyFile, keyHint, readOpenRouterKey, saveOpenRouterKey } from '../shared/openrouter';
 import { checkSetup, saveSetup, setupInfo } from '../shared/setup';
 import { DEFAULT_CONFIG, GYM_DIR, P, loadConfig, writeJson } from '../shared/store';
 
@@ -26,7 +27,7 @@ test('openrouter: the key is saved once, mode 600 in a 700 folder outside the gy
   initGym();
   writeJson(P.config(), { ...DEFAULT_CONFIG, setupDone: true, profile: { name: '' } });
   assert.equal(readOpenRouterKey(), null);
-  assert.deepEqual(keyHint(), { set: false, hint: '' });
+  assert.deepEqual(keyHint(), { set: false, hint: '', claude: false, on: true });
 
   const a = checkSetup({ agent: 'claude', openrouterKey: `  ${KEY}\n`, openrouterModel: '~anthropic/claude-sonnet-latest' }, '');
   saveSetup(a);
@@ -38,7 +39,7 @@ test('openrouter: the key is saved once, mode 600 in a 700 folder outside the gy
   assert.deepEqual(holding(path.join(__dirname, '..', '..', 'shared'), KEY), []);
 
   const info = setupInfo('');
-  assert.deepEqual(info.openrouter, { set: true, hint: `…${KEY.slice(-4)}` });
+  assert.deepEqual(info.openrouter, { set: true, hint: `…${KEY.slice(-4)}`, claude: false, on: true });
   assert.ok(!JSON.stringify(info).includes(KEY.slice(0, -4)), 'the window never gets the key');
   assert.equal(loadConfig().openrouterModel, '~anthropic/claude-sonnet-latest');
 
@@ -51,10 +52,13 @@ test('openrouter: the key is saved once, mode 600 in a 700 folder outside the gy
 });
 
 test('openrouter: a wrong key or model is refused, and the message never repeats the key', () => {
-  for (const bad of ['sk-ant-api03-' + 'x'.repeat(40), 'sk-or-short', `${KEY}"; rm -rf ~`, 'hello']) {
-    assert.throws(() => checkSetup({ agent: 'claude', openrouterKey: bad }, ''), (e: Error) => /not an OpenRouter key/.test(e.message) && !e.message.includes(bad));
+  for (const bad of ['sk-ant-oat01-' + 'x'.repeat(40), 'sk-ant-admin01-' + 'x'.repeat(40), 'sk-ant-api03-' + 'x'.repeat(20) + ' ' + 'y'.repeat(20), 'sk-or-short', `${KEY}"; rm -rf ~`, 'hello']) {
+    assert.throws(() => checkSetup({ agent: 'claude', openrouterKey: bad }, ''), (e: Error) => /^API key: (that is|there is)/.test(e.message) && !e.message.includes(bad));
   }
-  assert.throws(() => saveOpenRouterKey('not-a-key'), /not an OpenRouter key/);
+  for (const ok of ['sk-ant-api03-' + 'x'.repeat(95), 'sk-ant-new-' + 'x'.repeat(95), 'sk-ant-api04-' + 'a.b+c/d='.repeat(10)]) {
+    assert.equal(checkSetup({ agent: 'claude', openrouterKey: ok }, '').openrouterKey, ok);
+  }
+  assert.throws(() => saveOpenRouterKey('not-a-key'), /not a Claude or an OpenRouter key/);
   for (const bad of ['gpt-5', 'openai/gpt"5', 'a/b c', 'x/' + 'y'.repeat(120)]) {
     assert.throws(() => checkSetup({ agent: 'codex', openrouterModel: bad }, ''), /OpenRouter model/, bad);
   }
@@ -86,5 +90,44 @@ test('openrouter: with a key, Claude Code and Codex get OpenRouter; without one,
 
   writeJson(P.config(), { ...loadConfig(), openrouterModel: '~anthropic/claude-sonnet-latest' });
   assert.equal(coachEnv().ANTHROPIC_MODEL, '~anthropic/claude-sonnet-latest');
+  saveOpenRouterKey(null);
+});
+
+test('a Claude key: Claude Code gets it through its key helper, with the picked model, and no environment key wins over it', () => {
+  const CLAUDE = 'sk-ant-api03-' + 'cd34'.repeat(20); // made up
+  assert.deepEqual(claudeKeyArgs(), []);
+  writeJson(P.config(), { ...DEFAULT_CONFIG, setupDone: true, profile: { name: '' }, useApiKeyFromEnv: true });
+  saveSetup(checkSetup({ agent: 'claude', openrouterKey: CLAUDE, openrouterModel: 'opus', coachEffort: 'low' }, ''));
+  process.env.ANTHROPIC_API_KEY = 'another';
+  try {
+    const env = coachEnv();
+    assert.equal(env.ANTHROPIC_API_KEY, undefined);
+    assert.equal(env.ANTHROPIC_MODEL, undefined, 'the Claude tabs share this environment and stay on his plan');
+    assert.ok(!JSON.stringify(env).includes(CLAUDE), 'not in the environment');
+  } finally {
+    delete process.env.ANTHROPIC_API_KEY;
+  }
+  assert.equal(readOpenRouterKey(), null, 'never sent to OpenRouter');
+  assert.equal(keyHint().claude, true);
+  const args = agentLaunch(loadConfig(), false).args;
+  assert.ok(!args.join(' ').includes(CLAUDE), 'nor on the command line');
+  assert.equal(args[args.indexOf('--model') + 1], 'opus');
+  assert.equal(args[args.indexOf('--effort') + 1], 'low');
+  assert.throws(() => checkSetup({ agent: 'claude', coachEffort: 'huge' }, ''), /Effort/);
+  const { apiKeyHelper } = JSON.parse(args[args.indexOf('--settings') + 1]);
+  assert.equal(execFileSync('sh', ['-c', apiKeyHelper], { encoding: 'utf8' }).trim(), CLAUDE);
+  // switched off: his own login again, the key still saved; a new key switches it on
+  saveSetup(checkSetup({ agent: 'claude', keyOn: false }, ''));
+  assert.deepEqual(claudeKeyArgs(), []);
+  assert.deepEqual({ ...keyHint(), hint: '' }, { set: true, hint: '', claude: true, on: false });
+  assert.equal(fs.readFileSync(keyFile(), 'utf8').trim(), CLAUDE);
+  saveOpenRouterKey(KEY);
+  assert.equal(readOpenRouterKey(), null);
+  assert.equal(coachEnv().ANTHROPIC_BASE_URL, process.env.ANTHROPIC_BASE_URL);
+  saveSetup(checkSetup({ agent: 'claude', openrouterKey: CLAUDE, keyOn: false }, ''));
+  assert.ok(claudeKeyArgs().length);
+  saveOpenRouterKey(KEY); // replaces it; the name of a Claude model is not sent to OpenRouter
+  assert.deepEqual(claudeKeyArgs(), []);
+  assert.equal(coachEnv().ANTHROPIC_MODEL, undefined);
   saveOpenRouterKey(null);
 });

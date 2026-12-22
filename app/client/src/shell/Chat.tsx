@@ -5,7 +5,7 @@
 import type React from 'react';
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChatItem } from '../../../shared/transcript';
-import { api, onMessage } from '../api';
+import { api, onMessage, send } from '../api';
 import { BlockError, Button, clock, dayTime, EmptyState, IconButton, Markdown, openDialog, toast } from '../ui';
 import {
   ArrowDown, ArrowUp, BotMessageSquare, Check, ChevronRight, CircleAlert, ImagePlus, Loader, Shapes, Sparkles,
@@ -23,7 +23,7 @@ interface Out { id: number; text: string; shots: Shot[]; at: number; after: stri
 const MAX_SHOTS = 4; // = CHAT_IMAGES in server/index.ts
 /** What a button of the app sent for him, in the words he would have typed. */
 const KIND: Record<string, string> = {
-  hint: 'Give me a hint', review: 'Review my code', new: 'Give me a new problem', teach: 'Teach me', plan: 'What should I do next?', visual: 'Draw this', setup: 'Set me up',
+  hint: 'Give me a hint', review: 'Review my code', new: 'Give me a new problem', teach: 'Teach me', plan: 'What should I do next?', visual: 'Draw this', setup: 'Set me up', weekly: "Make this week's revision set",
 };
 const WITH_TEXT = ['new', 'teach', 'visual', 'command']; // the kinds whose argument is his own choice of words (a review's is a number of the app's)
 const SUGGEST = ['What should I work on today?', 'Give me a problem at my level', 'Show me binary search as a drawing'];
@@ -100,11 +100,11 @@ function Drawing({ card, startOpen }: { card: Card; startOpen: boolean }) {
   );
 }
 
-export function Chat({ ref, shown, status, beside, onTerminal, onCard, onSupport }: {
+export function Chat({ ref, shown, status, beside, onTerminal, onCoaches, onCard, onSupport }: {
   ref?: React.Ref<ChatHandle>; shown: boolean; status: Status;
   /** The drawings and the advice stand beside the chat: a drawing is a way there, not a second copy. */
   beside: boolean;
-  onTerminal(): void; onCard(id: 'advice' | 'visuals', key: string): void; onSupport(ok: boolean): void;
+  onTerminal(): void; onCoaches(): void; onCard(id: 'advice' | 'visuals', key: string): void; onSupport(ok: boolean): void;
 }) {
   const [data, setData] = useState<Payload | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -183,7 +183,8 @@ export function Chat({ ref, shown, status, beside, onTerminal, onCard, onSupport
   useEffect(() => { if (!status.ready) startedAt.current = Date.now(); }, [status.ready]);
 
   // ---- the list follows its end
-  const toEnd = () => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; };
+  const size = useRef(''); // the list's height and its content's, when it was last put at its end
+  const toEnd = () => { const el = list.current; if (el) { el.scrollTop = el.scrollHeight; size.current = `${el.clientHeight} ${el.scrollHeight}`; } };
   useLayoutEffect(() => {
     if (pinned.current) toEnd();
     else setBelow(true);
@@ -192,12 +193,16 @@ export function Chat({ ref, shown, status, beside, onTerminal, onCard, onSupport
     const el = list.current;
     if (!el) return;
     const ro = new ResizeObserver(() => { if (pinned.current) toEnd(); });
+    ro.observe(el); // the window or the message box changed size: the newest line stays in view
     for (const child of el.children) ro.observe(child);
     return () => ro.disconnect();
   }, [items.length, outbox.length, shown]);
   useEffect(() => { if (shown) { pinned.current = true; toEnd(); setBelow(false); } }, [shown]);
   const onScroll = () => {
     const el = list.current!;
+    // a scroll the layout made is not his (a smaller window wraps the text again, and the browser holds the line at the top
+    // in place): the list stays at its end. Without this, moving to a smaller screen left the chat in the middle for good
+    if (pinned.current && size.current !== `${el.clientHeight} ${el.scrollHeight}`) return toEnd();
     pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     if (pinned.current) setBelow(false);
   };
@@ -223,6 +228,13 @@ export function Chat({ ref, shown, status, beside, onTerminal, onCard, onSupport
       toast({ tone: 'error', message: `Not sent: ${e.message}` });
     });
   };
+  // while it stands unsent the app asks the coach for nothing by itself (the weekly set); every change counts as typing
+  const draft = !!text.trim() || shots.length > 0;
+  useEffect(() => {
+    const tell = () => send({ t: 'draft', on: draft });
+    tell();
+    return onMessage((m) => { if (m.t === 'ws-open') tell(); }); // a new connection knows of no message
+  }, [text, draft]);
   const takesImages = data?.images !== false; // Gemini CLI takes none from its prompt
   const attach = (files: Iterable<File>) => {
     for (const file of files) {
@@ -310,7 +322,12 @@ export function Chat({ ref, shown, status, beside, onTerminal, onCard, onSupport
           return (
             <FragmentRow key={it.id} label={newDay ? dayLabel(it.at, now) : null}>
               {it.role === 'you' ? <You item={it} />
-                : it.role === 'note' ? <div className="chat-note">{it.text}</div>
+                : it.unanswered ? (
+                  <div className="chat-hold">
+                    <CircleAlert aria-hidden="true" /><div><b>Not answered</b><span>{it.text}</span></div>
+                    {it === last && <Button size="sm" data-action="pick-coach" onClick={onCoaches}>Pick another coach</Button>}
+                  </div>
+                ) : it.role === 'note' ? <div className="chat-note">{it.text}</div>
                   : <Coach item={it} cards={cardsOf.get(it.id) ?? []} live={it === running} fresh={it === lastCoach} beside={beside} onCard={onCard} />}
             </FragmentRow>
           );
@@ -336,7 +353,8 @@ export function Chat({ ref, shown, status, beside, onTerminal, onCard, onSupport
           // a new folder or a new login: the coach's program asks before it starts, and only its terminal shows the question
           <div className="chat-hold" role="status">
             {status.asks ? <CircleAlert aria-hidden="true" /> : <Loader className="spin" aria-hidden="true" />}
-            {status.asks ? <div><b>One question first</b><span>The coach's program asks to trust this folder, or to log in. Answer it in its terminal.</span></div>
+            {status.asks === 'account' ? <div><b>Bring this chat along?</b><span>It began on your other login (plan or API key). In the terminal: <b>↓ Enter</b> for Copy, then <b>↑ Enter</b> for Continue. That account then holds this chat's history. Asked once per chat.</span></div>
+              : status.asks ? <div><b>One question first</b><span>The coach's program asks to trust this folder, or to log in. Answer it in its terminal.</span></div>
               : <div><b>Still starting</b><span>The coach's program may be asking something first: to trust this folder, or to log in.</span></div>}
             <Button size="sm" icon={SquareTerminal} data-action="chat-to-terminal" onClick={onTerminal}>Open the terminal</Button>
           </div>

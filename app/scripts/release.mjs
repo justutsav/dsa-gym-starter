@@ -6,6 +6,7 @@
 //   npm run release -- --build          dry run that also builds and tests the app and builds and checks the APK
 //   npm run release -- --publish        bump, build, test, APK, copy into the share folder, commit, tag, push, gh release
 //                                       (the iPhone's .ipa is built on GitHub's Mac first: main must be pushed)
+//   … --publish --no-ios                the same without the .ipa: iPhones ignore a release that has none (phone/src/Update.tsx)
 //
 // Options: --share <dir> (the public repo's local clone, default ../../dsa-gym-share), --gym <dir> (where config.json
 // names the handles to look for; default $GYM_DIR, else ../gym), --target <dir> (dry run: copy here, not a temp folder),
@@ -152,6 +153,9 @@ function copyApp(target, share, { prune = false } = {}) {
   return [...files, ...SHARE_OWN];
 }
 
+/** The public repo's own files outside app/ (README, docs, pictures). They are not copied from here, but they are pushed too. */
+const rootFiles = (share) => sh('git', ['ls-files', '-z'], share).split('\0').filter((f) => f && !f.startsWith('app/'));
+
 /** Commit subjects since the last release tag; with no tag yet, since the share's last commit. */
 function releaseNotes(share) {
   const tag = quiet(() => sh('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*']));
@@ -238,7 +242,7 @@ async function main() {
     const target = path.resolve(opt('--target') ?? fs.mkdtempSync(path.join(os.tmpdir(), 'dsa-gym-release-')));
     if (target === share || target.startsWith(share + path.sep)) throw new Error('a dry run never writes into the share folder');
     const files = copyApp(target, share);
-    for (const f of ['README.md', '.gitignore']) if (fs.existsSync(path.join(share, f))) fs.copyFileSync(path.join(share, f), path.join(target, f));
+    for (const f of rootFiles(share)) { fs.mkdirSync(path.dirname(path.join(target, f)), { recursive: true }); fs.copyFileSync(path.join(share, f), path.join(target, f)); }
     setVersion(path.join(target, 'app'), version);
     const apk = flag('--build') ? buildAll() : null;
     const hits = leakCheck(target, found, allow);
@@ -258,11 +262,11 @@ async function main() {
   if (dirty(share)) throw new Error('the share folder has uncommitted changes');
   if (noteLeaks.length) throw new Error(`the release notes hold personal strings (${noteLeaks.map((h) => h.label).join(', ')}): reword those commit subjects or pass none`);
   const tag = `v${version}`;
-  const ipa = await buildIpa(version);
-  if (!fs.existsSync(ipa)) throw new Error(`no ${path.basename(ipa)} in GitHub's build`);
+  const ipa = flag('--no-ios') ? null : await buildIpa(version);
+  if (ipa && !fs.existsSync(ipa)) throw new Error(`no ${path.basename(ipa)} in GitHub's build`);
   setVersion(APP, version);
   const built = buildAll();
-  const published = ['README.md', ...copyApp(share, share, { prune: true }).map((f) => `app/${f}`)];
+  const published = [...rootFiles(share), ...copyApp(share, share, { prune: true }).map((f) => `app/${f}`)];
   const hits = leakCheck(share, found, allow, published); // what will be committed, not the share's own node_modules
   if (hits.length) {
     for (const h of hits) console.log(`  ${h.file}:${h.line}  ${h.label}`);
@@ -279,7 +283,8 @@ async function main() {
   sh('git', ['push', 'origin', 'HEAD', tag], share, { stdio: 'inherit' });
   const apk = path.join(os.tmpdir(), `dsa-gym-${version}.apk`);
   fs.copyFileSync(built, apk);
-  sh('gh', ['release', 'create', tag, apk, ipa, '--repo', slug, '--title', `DSA Gym ${version}`, '--notes', notes], share, { stdio: 'inherit' });
+  sh('gh', ['release', 'create', tag, apk, ...(ipa ? [ipa] : []), '--repo', slug, '--title', `DSA Gym ${version}`, '--notes', notes], share, { stdio: 'inherit' });
+  fs.rmSync(apk, { force: true }); // uploaded: the copy is a leftover (shared/cleanup.ts takes older ones)
   console.log(`published ${tag}`);
 }
 

@@ -104,3 +104,24 @@ export function parseLearnings(markdown: string): Learnings {
   }
   return out;
 }
+
+/** What the coach is given of learnings.md when a conversation begins. The whole file is long (22,965 characters on 2026-12-20)
+ *  and was sent again after each change, so its tables come as names with the line to open, and the outside problems not at all. */
+export function learningsDigest(markdown: string): string {
+  const out = ['[gym] learnings.md in short. Open a row with Read (offset: its line, limit: 1) when you need what happened, the fix or the note.'];
+  let section = '';
+  let rows = 0;
+  markdown.split('\n').forEach((l, i) => {
+    if (l.startsWith('## ')) {
+      section = l.slice(3).trim().toLowerCase();
+      rows = 0;
+      out.push(section.startsWith('problems done') ? `${l} (from line ${i + 1}, not shown)` : l);
+    } else if (!l.trim() || section.startsWith('problems done')) return;
+    else if (l.trim().startsWith('|') && /^(active mistakes|concepts)/.test(section)) {
+      if (++rows <= 2) return; // the table's head
+      const c = cells(l);
+      out.push(section.startsWith('active') ? `- ${c[0]}: seen ${c[1]}, last ${c[2]} (line ${i + 1})` : `- ${c[0]}: ${c[1]} (line ${i + 1})`);
+    } else out.push(l);
+  });
+  return `${out.join('\n')}\n`;
+}

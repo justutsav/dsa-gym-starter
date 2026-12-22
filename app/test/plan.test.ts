@@ -6,9 +6,9 @@ import { test } from 'node:test';
 import { loadPlan, planLine, setPlan, viewPlan } from '../shared/plan';
 import { P, writeJson } from '../shared/store';
 
-const make = (id: string, title: string) => {
+const make = (id: string, title: string, set?: string) => {
   fs.mkdirSync(P.problem(id), { recursive: true });
-  writeJson(path.join(P.problem(id), 'meta.json'), { id, title, topics: ['recursion'], level: 1, timeLimitMs: 1000, memoryLimitMb: 256, checker: 'tokens', targets: [], why: '', createdAt: '2026-12-01T10:00:00+05:30', status: 'ready' });
+  writeJson(path.join(P.problem(id), 'meta.json'), { id, title, topics: ['recursion'], level: 1, timeLimitMs: 1000, memoryLimitMb: 256, checker: 'tokens', targets: [], why: '', createdAt: '2026-12-01T10:00:00+05:30', status: 'ready', set });
 };
 make('p0001-a', 'A'); make('p0002-b', 'B'); make('p0003-c', 'C');
 const rows = (...s: string[]) => ['p0001-a', 'p0002-b', 'p0003-c'].map((id, i) => ({ id, title: 'ABC'[i], status: s[i] as 'new' }));
@@ -18,6 +18,8 @@ test('a plan is refused whole, with every mistake named, and the old one stays',
   assert.deepEqual(loadPlan()!.stages, [{ name: 'Recursion', problems: ['p0001-a', 'p0002-b'] }, { name: 'Prefix sums', problems: [] }]);
   assert.throws(() => setPlan('', ['Recursion: p0001 p0009 p0001', ': p0002']), (e: Error) => /--why/.test(e.message) && /p0009/.test(e.message) && /twice/.test(e.message) && /needs a name/.test(e.message));
   assert.throws(() => setPlan('Do p0001 first', ['Recursion p0001']), /by title[\s\S]*|after a colon/);
+  make('p0004-d', 'D', '2026-12-18');
+  assert.throws(() => setPlan('Why', ['Recursion: p0001 p0004']), /p0004-d is in a weekly set/); // "don't mix with problems"
   assert.equal(loadPlan()!.why, 'Class is here');
 });
 

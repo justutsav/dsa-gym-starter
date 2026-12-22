@@ -19,4 +19,5 @@ export { Tabs } from './Tabs';
 export { toast, ToastHost } from './toast';
 export type { ToastOptions } from './toast';
 export { placeFloating, TooltipHost } from './Tooltip';
-export { clock, dayTime, topicName } from './format';
+export { clock, dayTime, topicName, weekDay } from './format';
+export { VideoFrame, VideoPic } from './video';

@@ -1,12 +1,14 @@
 // The frame: navigation rail, top bar (view title, view chips and actions, the timer), the five views, and the global coach dock.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, onMessage } from './api';
+import { Code } from './pages/code/Code';
 import { Dashboard } from './pages/dashboard/Dashboard';
 import { type ContestData, ContestBar, Contests } from './pages/contests/Contests';
 import { Learnings } from './pages/learnings/Learnings';
 import { Notes } from './pages/notes/Notes';
 import { Practice } from './pages/practice/Practice';
 import { Problems } from './pages/problems/Problems';
+import { Weekly, weeklyLeft } from './pages/weekly/Weekly';
 import { CoachDock, type DockHandle } from './shell/CoachDock';
 import { MARK } from './shell/Mark';
 import { SettingsBody } from './shell/Settings';
@@ -18,8 +20,10 @@ import { ViewBoundary } from './shell/ViewBoundary';
 import { UpdateCard } from './shell/UpdateCard';
 import { HeaderSlots } from './shell/ViewHeader';
 import { Chip, clock, dayTime, DialogHost, Level, openDialog, ProblemRefs, toast, ToastHost, TooltipHost, topicName } from './ui';
-import { ArrowRight, Dumbbell, Grid3x3, LayoutPanelLeft, ListChecks, Network, NotebookPen, Puzzle, Route, Settings2, Timer as TimerIcon, Trophy, UserRound } from './ui/icons';
+import { ArrowRight, CalendarCheck, Dumbbell, Grid3x3, LayoutPanelLeft, ListChecks, Network, NotebookPen, Puzzle, Route, Settings2, SquareCode, Timer as TimerIcon, Trophy, UserRound } from './ui/icons';
 import type { PlanView } from '../../shared/plan';
+import type { WeekView } from '../../shared/week';
+import type { WeeklyCode } from '../../shared/weekly';
 import { useNow } from './util';
 
 export interface ProblemRow {
@@ -28,13 +32,17 @@ export interface ProblemRow {
   timeToAcSec: number | null; firstActivity: string | null; lastActivity: string | null; why: string;
   source: { platform: string; num: string; difficulty: string; url: string } | null;
   origin: { site: string; url: string; group: string } | null; // sent by the Competitive Companion extension: samples only, never scored
+  set: string | null; // a weekly set's key: listed under Weekly, never in Problems
+  bug: boolean; // a fix-the-bug problem: he starts from code with one planted bug
 }
 export interface Boot {
   problems: ProblemRow[];
   state: { currentProblem: string | null; shownAt?: string };
   plan: PlanView | null; // the coach's newest decision (shared/plan.ts): Problems, the Dashboard, the clock and Next follow it
   taxonomy: { topicGroups: { group: string; topics: string[] }[]; mistakeTags: { tag: string; meaning: string }[] };
-  settings: { coachReviews: boolean; scoring: any };
+  settings: { coachReviews: boolean; weeklySet: boolean; scoring: any };
+  week: WeekView | null; // the coach's seven days, the trail on top of Weekly (shared/week.ts)
+  weekly: { key: string; code: WeeklyCode; asked: string | null; auto: boolean }; // this week's set (server/weekly.ts)
   setupDone: boolean;
   coach: { available: boolean; busy: boolean; reason?: string };
   tabs: { id: string; title: string; live: boolean }[];
@@ -47,6 +55,8 @@ export const VIEWS = [
   { id: 'notes', label: 'Notes', icon: Network },
   { id: 'learnings', label: 'Learnings', icon: NotebookPen },
   { id: 'contests', label: 'Contests', icon: Trophy },
+  { id: 'weekly', label: 'Weekly', icon: CalendarCheck },
+  { id: 'code', label: 'Code', icon: SquareCode },
 ] as const;
 export type View = (typeof VIEWS)[number]['id'];
 const viewFromHash = (): View => VIEWS.find((v) => location.hash === `#/${v.id}`)?.id ?? 'practice';
@@ -119,7 +129,7 @@ export function App() {
       const known = b.problems.find((p) => p.id === b.state.currentProblem);
       // a plan made since that one came on screen wins, and so does one whose problem is not the solved one left open
       const planned = b.plan?.now && (!known || known.status === 'solved' || Date.parse(b.plan.ts) > Date.parse(b.state.shownAt ?? '1970')) ? b.plan.now : null;
-      setCurrent(planned ?? (known ?? b.problems.find((p) => p.status !== 'solved') ?? b.problems[0])?.id ?? null);
+      setCurrent(planned ?? (known ?? b.problems.find((p) => p.status !== 'solved' && !p.set) ?? b.problems[0])?.id ?? null);
     }, (e) => setError(e.message));
     const onHash = () => setView(viewFromHash());
     addEventListener('hashchange', onHash);
@@ -134,7 +144,7 @@ export function App() {
           if (p) toast({ tone: 'info', icon: Route, message: <>Plan updated. Now: <b>{p.title}</b></>, action: { label: 'Open', run: () => open(p.id) } });
         }, () => {});
       }
-      if (msg.t === 'new-problem') {
+      if (msg.t === 'new-problem' && !msg.set) { // a weekly set's five items show on the rail, not as five toasts
         // topic and level come with the message since 2026-11-21; an older server sends neither
         toast({
           tone: 'info', icon: msg.from ? Puzzle : undefined, // a page of his browser sent it, not the coach
@@ -157,13 +167,14 @@ export function App() {
     (r) => setBoot((b) => b && { ...b, settings: { ...b.settings, coachReviews: r.coachReviews } }),
     (e) => toast({ tone: 'error', message: `Could not save the setting: ${e.message}` }),
   );
+  const setWeekly = (on: boolean) => api('POST', 'settings', { weeklySet: on }).then(refresh, (e) => toast({ tone: 'error', message: `Could not save the setting: ${e.message}` }));
   const settings = () => {
     if (!boot) return;
     void openDialog({ title: 'Settings', icon: Settings2, render: (close) => <SettingsBody reviews={boot.settings.coachReviews} onReviews={setReviews} side={side} onSide={setSide} views={VIEWS.map((v) => v.label)} close={() => close(null)} onProfile={() => { close(null); profile(); }} /> });
   };
   // handles and agent, after the first run: the same form as the first-run screen, in a dialog (another agent restarts the dock)
-  const profile = () => api<SetupInfo>('GET', 'setup').then(
-    (info) => void openDialog({ title: 'Profile, handles and agent', icon: UserRound, render: (close) => <SetupForm info={info} onCancel={() => close(null)} onSaved={() => { close(null); toast({ tone: 'ok', message: 'Saved' }); refresh(); }} /> }),
+  const profile = (start?: 'coach') => api<SetupInfo>('GET', 'setup').then(
+    (info) => void openDialog({ title: 'Profile, handles and agent', icon: UserRound, render: (close) => <SetupForm info={info} start={start} onCancel={() => close(null)} onSaved={() => { close(null); toast({ tone: 'ok', message: 'Saved' }); refresh(); }} /> }),
     (e) => toast({ tone: 'error', message: `Could not load the profile: ${e.message}` }),
   );
   useShortcuts({
@@ -178,6 +189,7 @@ export function App() {
   });
   const refs = useMemo(() => ({ problems: boot?.problems ?? [], open }), [boot, open]);
   const here = boot?.problems.find((p) => p.id === current) ?? null;
+  const left = boot ? weeklyLeft(boot) : 0;
   const planned = boot?.plan?.now && boot.plan.now !== current ? boot.problems.find((p) => p.id === boot.plan!.now) ?? null : null;
 
   const reset = () => {
@@ -197,9 +209,10 @@ export function App() {
       <nav className="rail" aria-label="Views">
         <span className="rail-brand" data-tip="DSA Gym">{MARK}</span>
         {VIEWS.map((v, i) => (
-          <button key={v.id} type="button" className="rail-item" data-nav={v.id} aria-current={view === v.id ? 'page' : undefined}
+          <button key={v.id} type="button" className={`rail-item${v.id === 'weekly' ? ' rail-weekly' : ''}`} data-nav={v.id} aria-current={view === v.id ? 'page' : undefined}
             data-tip={v.label} data-kbd={SHORTCUTS.views[i]} onClick={() => go(v.id)}>
             <v.icon aria-hidden="true" /><span>{v.label}</span>
+            {v.id === 'weekly' && left > 0 && <span className="rail-badge num" aria-label={`${left} to do`}>{left}</span>}
           </button>
         ))}
         <span className="rail-space" />
@@ -223,7 +236,7 @@ export function App() {
             {!boot ? <div className="views"><div className="view pad muted">Loading…</div></div> : (
               <div className="views">
                 {/* Practice is always mounted; every other view mounts on its first visit and then stays mounted (hidden),
-                    so a view switch (Alt+1..6 works from inside text fields too) never throws away a draft, a filter or a sort .
+                    so a view switch (Alt+1..8 works from inside text fields too) never throws away a draft, a filter or a sort .
                     Each view sits in its own boundary: one that throws shows an error block, and the rail, top bar and coach dock stay */}
                 <div className="view" data-view="practice" hidden={view !== 'practice'}>
                   <ViewBoundary name="Practice"><Practice boot={boot} problemId={current} visible={view === 'practice'} dataVersion={dataVersion} onOpened={setOpenedAt} onChanged={refresh} onOpen={open} onBrowse={() => go('problems')} /></ViewBoundary>
@@ -233,6 +246,8 @@ export function App() {
                 {visited.has('dashboard') && <div className="view" data-view="dashboard" hidden={view !== 'dashboard'}><ViewBoundary name="Dashboard"><Dashboard dataVersion={dataVersion} current={current} plan={boot.plan} /></ViewBoundary></div>}
                 {visited.has('learnings') && <div className="view" data-view="learnings" hidden={view !== 'learnings'}><ViewBoundary name="Learnings"><Learnings dataVersion={dataVersion} /></ViewBoundary></div>}
                 {visited.has('contests') && <div className="view" data-view="contests" hidden={view !== 'contests'}><ViewBoundary name="Contests"><Contests data={contests} onSynced={setContests} /></ViewBoundary></div>}
+                {visited.has('weekly') && <div className="view" data-view="weekly" hidden={view !== 'weekly'}><ViewBoundary name="Weekly"><Weekly boot={boot} current={current} onOpen={open} onSwitch={setWeekly} /></ViewBoundary></div>}
+                {visited.has('code') && <div className="view" data-view="code" hidden={view !== 'code'}><ViewBoundary name="Code"><Code visible={view === 'code'} /></ViewBoundary></div>}
               </div>
             )}
           </ProblemRefs.Provider>
@@ -241,7 +256,7 @@ export function App() {
       {boot && (
         <ProblemRefs.Provider value={refs}>{/* problem ids in the Advice tab render as chips */}
         <CoachDock ref={dock} boot={boot} problem={current} side={side} open={dockOpen} full={dockOpen && dockFull} width={dockW === null ? null : Math.min(dockW, dockMax())} reviews={boot.settings.coachReviews}
-          onToggle={() => { setDockOpen((o) => !o); setDockFull(false); }} onFull={() => setDockFull((f) => !f)} onReviews={(on) => void setReviews(on)}
+          onToggle={() => { setDockOpen((o) => !o); setDockFull(false); }} onFull={() => setDockFull((f) => !f)} onReviews={(on) => void setReviews(on)} onCoaches={() => profile('coach')}
           onResize={(d) => { setDockFull(false); setDockW((w) => clamp((w ?? document.querySelector('.dock')?.getBoundingClientRect().width ?? DOCK.min) + d, DOCK.min, dockMax())); }}
           onResizeTo={(x) => {
             if (dragFrom.current === undefined) dragFrom.current = dockW; // a drag begins

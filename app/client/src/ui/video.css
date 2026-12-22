@@ -1,0 +1,23 @@
+/* A YouTube video: its picture, its player, and the card a link becomes in Markdown (ui/video.tsx). */
+.vid-pic { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; background: var(--code-bg); }
+.vid-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.vid-play { position: absolute; inset: 0; display: grid; place-items: center; }
+.vid-play svg { box-sizing: content-box; width: 14px; height: 14px; padding: 8px 7px 8px 9px; border-radius: 50%; background: var(--ground); color: var(--text); fill: currentColor; transition: transform var(--t-fast) var(--ease); }
+button:hover > .vid-pic .vid-play svg, button:hover .vid-pic .vid-play svg { transform: scale(1.12); }
+.vid-len { position: absolute; right: 4px; bottom: 4px; padding: 0 4px; border-radius: var(--r-cell); background: var(--ground); color: var(--text); font-size: var(--fs-meta); font-weight: 600; line-height: 16px; }
+.vid-frame { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: var(--code-bg); }
+
+.vid-card { display: block; max-width: 440px; margin: 4px 0; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--r-panel); background: var(--surface); }
+.vid-card.is-playing { max-width: 720px; }
+.vid-card > button { display: grid; grid-template-columns: minmax(96px, 148px) minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; color: var(--text); text-align: left; cursor: pointer; }
+.vid-card > button:hover { background: var(--hover); }
+.vid-card > button:focus-visible { outline: none; }
+.vid-card > button:focus-visible .vid-play svg { outline: 2px solid var(--accent); outline-offset: -4px; } /* on the disc: a picture may be as light as the ring */
+.vid-what { display: grid; gap: 2px; min-width: 0; padding: 6px 12px 6px 0; line-height: 1.3; }
+.vid-what b { overflow-wrap: anywhere; }
+.vid-what small { color: var(--text-2); font-size: var(--fs-label); }
+.is-playing > .vid-what { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 12px; padding: 8px 12px; }
+.is-playing > .vid-what small { grid-row: 2; }
+.is-playing > .vid-what a { grid-area: 1 / 2 / span 2; padding: 5px 0; font-size: var(--fs-label); }
+.is-playing > .vid-what .btn { grid-area: 1 / 3 / span 2; }
+li:has(> .vid-card) { margin-left: -18px; list-style: none; } /* the card stands where the bullet was */

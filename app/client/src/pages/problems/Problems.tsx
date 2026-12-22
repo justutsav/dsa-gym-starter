@@ -38,7 +38,7 @@ const askNewProblem = () => // shortcut: no handle to the dock's popover from a 
 
 /** The problem to pick up: the most recently touched attempted one, else the first new one. */
 function Resume({ boot, current, onOpen }: { boot: Boot; current: string | null; onOpen(id: string): void }) {
-  const ps = boot.problems;
+  const ps = boot.problems.filter((p) => !p.set);
   const attempted = ps.filter((p) => p.status === 'attempted').sort((a, b) => String(b.lastActivity).localeCompare(String(a.lastActivity)));
   const fresh = ps.filter((p) => p.status === 'new');
   const cur = attempted[0] ?? fresh[0];
@@ -114,7 +114,7 @@ export function Problems({ boot, current, onOpen }: { boot: Boot; current: strin
   const sort: Sort = picked ?? (boot.plan ? { key: 'plan', dir: 1 } : { key: 'last', dir: -1 });
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  const ps = boot.problems;
+  const ps = useMemo(() => boot.problems.filter((p) => !p.set), [boot]); // a weekly set's are in their own view
   // the plan's open problems in its order, then the rest by last activity
   const order = new Map(boot.plan?.stages.flatMap((s) => s.problems).filter((p) => !p.done).map((p, i) => [p.id, i + 1]));
 

@@ -7,8 +7,8 @@ import type { SignIn } from '../../../../shared/leetcode';
 import type { Boot } from '../../App';
 import { usePane } from '../../shell/layout';
 import { ViewHeader } from '../../shell/ViewHeader';
-import { BlockError, Button, Chip, EmptyState, IconButton, Keys, LcMark, Level, Menu, Skeleton, toast, topicName } from '../../ui';
-import { ArrowRight, Bug, Check, Clock, Dumbbell, ExternalLink, Eye, FileCode, ListChecks, PanelLeftOpen, Play, Send } from '../../ui/icons';
+import { BlockError, Button, Chip, EmptyState, IconButton, Keys, LcMark, Level, Menu, Skeleton, toast, topicName, weekDay } from '../../ui';
+import { Bug, Check, Clock, Dumbbell, ExternalLink, Eye, FileCode, ListChecks, PanelLeftOpen, Play, Send } from '../../ui/icons';
 import { Divider } from '../../util';
 import { Console, type ConsoleTab, type Result, type Reveal } from './Console';
 import { DebugPane, type Debug, type DebugState, type DebugVar } from './DebugPane';
@@ -301,11 +301,15 @@ export function Practice({ boot, problemId, visible, dataVersion, onOpened, onCh
   const total = p.submissions[0]?.total;
   // Next, once this problem is solved or given up: the first problem after it that he has still to solve, else the nearest one before it
   const toSolve = (r: Boot['problems'][number]) => r.status === 'new' || r.status === 'attempted';
-  const at = boot.problems.findIndex((r) => r.id === meta.id);
+  // a weekly set's problem leads to the rest of its set; any other never leads into one
+  const me = boot.problems.find((r) => r.id === meta.id);
+  const set = me?.set ?? null;
+  const group = boot.problems.filter((r) => r.set === set);
+  const at = group.findIndex((r) => r.id === meta.id);
   // the plan first: its problem to do now, once this one is done (a problem he was shown and has to do again is not)
   const redo = boot.plan?.stages.some((s) => s.problems.some((x) => x.id === meta.id && !x.done));
-  const next = at < 0 || toSolve(boot.problems[at]) || redo ? undefined
-    : boot.problems.find((r) => r.id === boot.plan?.now) ?? boot.problems.slice(at + 1).find(toSolve) ?? boot.problems.slice(0, at).reverse().find(toSolve);
+  const next = at < 0 || toSolve(group[at]) || redo ? undefined
+    : (set ? undefined : boot.problems.find((r) => r.id === boot.plan?.now)) ?? group.slice(at + 1).find(toSolve) ?? group.slice(0, at).reverse().find(toSolve);
   const dragProblem = (d: number) => { setProblemOpen(true); setProblemW((w) => Math.round((w ?? problemRef.current?.getBoundingClientRect().width ?? 400) + d)); };
   // the pointer: the panel's edge follows it; dragged to under half of the panel's floor (220px) the panel hides, and comes back the same way
   const dragProblemTo = (x: number) => {
@@ -330,6 +334,8 @@ export function Practice({ boot, problemId, visible, dataVersion, onOpened, onCh
     <div className={`practice ${!problemOpen ? 'is-problem-shut' : problemW !== null ? 'has-w' : ''}`} style={problemW !== null ? { '--problem-w': `${problemW}px` } as React.CSSProperties : undefined}>
       <ViewHeader view="practice" title={meta.title}
         meta={<>
+          {set && <a className="chip chip-problem chip-weekly" href="#/weekly" data-action="to-weekly" data-tip="Back to the weekly set">Weekly · {weekDay(set)}</a>}
+          {me?.bug && <Chip icon={Bug}>Fix the bug</Chip>}
           {meta.source && <LcMark num={meta.source.num} difficulty={tagsFor === meta.id ? meta.source.difficulty : undefined} />}
           {meta.origin ? <a className="chip chip-problem" href={meta.origin.url} data-action="open-origin" data-tip={`Opens the statement on ${meta.origin.site}`}><ExternalLink aria-hidden="true" />Open on {meta.origin.site}</a>
             : tagsFor === meta.id ? meta.topics.map((t) => <Chip key={t}>{topicName(t)}</Chip>)
@@ -376,6 +382,7 @@ export function Practice({ boot, problemId, visible, dataVersion, onOpened, onCh
             <Button icon={Play} kbd="Ctrl+Enter" tipKbd="Ctrl+Enter" tip={meta.source ? 'Run the examples on this laptop' : 'Run on the samples'} busy={busy === 'run'} disabled={!!busy} onClick={run} data-action="run">Run</Button>
             <Button variant={next ? undefined : 'primary'} icon={Send} kbd="Ctrl+Shift+Enter" tipKbd="Ctrl+Shift+Enter" tip={meta.source ? `Send to LeetCode. Your ${p.lang === 'java' ? 'System.out' : 'cout and printf'} lines are switched off in what is sent: keep them` : meta.origin ? `Check against the page's samples: the verdict is ${meta.origin.site}'s` : total ? `Judge on all ${total} tests` : 'Judge on every test'} busy={busy === 'submit'} disabled={!!busy} onClick={submit} data-action="submit">Submit</Button>
           </div>
+          {p.planted[p.lang] && me && toSolve(me) && <p className="editor-given"><Bug aria-hidden="true" />This code was given to you. It has one bug: find it and fix it.</p>}
           <div className="editor-wrap">
             <Editor ref={editor} code={p.code} lang={p.lang} docKey={`${meta.id}:${p.lang}`} diagnostics={result?.diagnostics ?? []} onChange={onChange} onRun={run} onSubmit={submit}
               breakpoints={breakpoints} onBreakpoints={onBreakpoints} debugLine={debugLine} readOnly={debugging} onDebugKey={debugAction} />
@@ -386,14 +393,9 @@ export function Practice({ boot, problemId, visible, dataVersion, onOpened, onCh
           <Console result={result} busy={busy} error={error} signIn={signIn} reveal={reveal} revealCost={boot.settings.scoring?.revealPenalty ?? 5} samples={p.samples}
             open={consoleOpen} onOpen={setConsoleOpen} right={side} roomy={roomy} onRight={(r) => { setConsoleRight(r); if (r) setConsoleOpen(true); }} tab={consoleTab} onTab={setConsoleTab} custom={custom} onCustom={setCustom} onReveal={doReveal}
             params={meta.source ? meta.source.fn?.params.map((x) => x.name) ?? [] : undefined} samplesOf={meta.origin?.site}
+            title={meta.title} before={p.submissions.filter((s) => s.n < (result?.n ?? 0)).map((s) => s.verdict)}
+            next={next ? { title: next.title, open: () => onOpen(next.id) } : me && toSolve(me) ? null : undefined}
             debug={<DebugPane debug={debug} hasBreakpoints={breakpoints.length > 0} onAction={debugAction} onFrame={debugFrame} onEval={debugEval} />} />
-          {/* Next sits at the console's bottom right, away from Run and Submit (he clicked Next for Run when it stood before
-              Run, 2026-12-13). One chalk button on a screen: with a next problem to open, Submit hands the chalk over */}
-          {next && (
-            <Button variant="primary" icon={ArrowRight} tip={next.title} aria-label={`Next: ${next.title}`} onClick={() => onOpen(next.id)} data-action="next" className="pr-next">
-              <span className="pr-next-label">Next<span className="pr-next-title">: {next.title}</span></span>
-            </Button>
-          )}
         </div>
       </div>
     </div>

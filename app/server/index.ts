@@ -1,5 +1,6 @@
 // DSA Gym server: HTTP API + static client + WebSocket, bound to 127.0.0.1 only.
 import { spawn } from 'node:child_process';
+import { cleanJudge } from '../shared/cleanup';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -29,14 +30,18 @@ import { deleteVisual, listVisuals, setVisualPinned, undoVisual, visualsStamp } 
 import { planView } from '../shared/plan';
 import { loadStats } from '../shared/stats';
 import { walk } from '../shared/steps';
-import { checkSetup, firstSessionText, reopenUnansweredSetup, saveSetup, setupInfo } from '../shared/setup';
-import { CHAT_IMAGE_MAX, chatBusy, chatDropFile, chatImage, chatPayload, chatStamp, chatText, pruneChatImages, saveChatImage, takesImages } from './chat';
-import { coachEnv } from './coach';
+import { deleteScratch, listScratch, makeScratchFolder, readScratch, renameScratch, runScratch, saveScratch, showScratch } from '../shared/scratch';
+import { followContests, tickWeek, viewWeek } from '../shared/week';
+import { weekKey } from '../shared/weekly';
+import { checkSetup, firstSessionText, reopenUnansweredSetup, saveCoachModel, saveKeyOn, saveSetup, setupInfo } from '../shared/setup';
+import { CHAT_IMAGE_MAX, chatBusy, chatDropFile, chatImage, chatLog, chatPayload, chatStamp, chatText, pruneChatImages, saveChatImage, takesImages } from './chat';
+import { coachEnv, goesOn } from './coach';
 import { companionStatus, startCompanion } from './companion';
 import { MAX_TABS, parseHandover, type TabsApi } from './tabs';
+import { WeeklyRefused, weeklyMake, weeklyState, weeklyTick } from './weekly';
 import {
   APP_DIR, GYM_DIR, P, localDay, listProblems, listTests, loadConfig, loadEvents, loadMeta, loadState,
-  asLang, codeLang, loadSubmissions, loadTaxonomy, readCode, readJson, writeJson,
+  asLang, codeLang, holdsPlanted, loadSubmissions, loadTaxonomy, plantedBug, readCode, readJson, writeJson,
 } from '../shared/store';
 
 const config = loadConfig();
@@ -182,6 +187,7 @@ function problemPayload(id: string) {
     lang: codeLang(id),
     code: readCode(id),
     codes: { cpp: readCode(id, 'cpp'), java: readCode(id, 'java') },
+    planted: { cpp: holdsPlanted(id, 'cpp'), java: holdsPlanted(id, 'java') },
     openedAt: firstOpened(id),
     solved,
     solutionViewed: solutionViewed(id),
@@ -194,15 +200,20 @@ function problemPayload(id: string) {
   };
 }
 
+/** Reads the contest lists; what the week plan says of a contest goes along. */
+const syncCalendar = () => syncContests().then((c) => { followContests(); return c; });
+
 function boot() {
   const stats = loadStats();
   const why = new Map(listProblems().map((m) => [m.id, m.why]));
   return {
-    problems: stats.problems.map((p) => ({ ...p, why: why.get(p.id) ?? '' })),
+    problems: stats.problems.map((p) => ({ ...p, why: why.get(p.id) ?? '', bug: plantedBug(p.id) })),
     state: loadState(),
     plan: planView(stats.problems), // the coach's newest decision: what to do now
     taxonomy: loadTaxonomy(),
-    settings: { coachReviews: loadConfig().coachReviews, scoring: loadConfig().scoring },
+    settings: { coachReviews: loadConfig().coachReviews, weeklySet: loadConfig().weeklySet, scoring: loadConfig().scoring },
+    week: viewWeek(new Date(), stats.problems), // the coach's seven days, the trail on top of Weekly
+    weekly: weeklyState(new Date(), stats.problems), // this week's set: its key, due or why not (server/weekly.ts)
     setupDone: loadConfig().setupDone, // false: the window shows the first-run screen (client/src/shell/Setup.tsx)
     coach: coach.status(),
     tabs: tabs.list(),
@@ -214,12 +225,13 @@ function boot() {
 // ---- coach (Phase 3 plugs in here) -----------------------------------------
 
 export interface CoachApi {
-  status(): { available: boolean; busy: boolean; running?: boolean; ready?: boolean; asks?: boolean; pending?: string[]; reason?: string };
+  status(): { available: boolean; busy: boolean; running?: boolean; ready?: boolean; asks?: false | 'account' | 'setup'; draft?: boolean; pending?: string[]; reason?: string };
   attach(ws: WebSocket): void;
   onClientMessage(ws: WebSocket, msg: any): void;
   request(kind: string, text: string, files?: string[]): void;
   interrupt(): void;
-  restart(resume: boolean): void;
+  /** `keep`: his chat of today stays on show, also when the agent begins a new conversation (default: as `resume`). */
+  restart(resume: boolean, keep?: boolean): void;
   onCoachStateFile(): void;
   /** An agent without hooks: its conversation file says whether a turn is running (server/chat.ts). */
   agentBusy(busy: boolean): void;
@@ -256,6 +268,7 @@ const CHAT_IMAGES = 4; // images with one chat message
 let chatSeq = 0;
 let inFlight = 0; // API requests being answered (a Run or Submit can take seconds)
 let lastActivity = Date.now(); // his last keystroke in the coach pane or change in the app
+const chatDrafts = new Set<WebSocket>(); // windows whose chat box holds a message he has not sent
 const card = <T>(run: () => T) => { // a card route's refusal becomes its HTTP status
   try {
     return run() ?? {};
@@ -285,8 +298,9 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', /^\/api\/submit\/([^/]+)$/, async (m, body) => {
     readyMeta(m[1]);
     const { submission, result } = await submit(m[1], requireCode(body), asLang(body.lang));
+    setImmediate(cleanLeftovers); // after the verdict is sent, never before
     if (loadConfig().coachReviews) coach.request('review', `/gym-review ${submission.n}`);
-    return { ...publicResult(result), n: submission.n, inputs: result.inputs, lc: result.lc && { id: result.lc.id, runtime: result.lc.runtime, runtimePercentile: result.lc.runtimePercentile, memory: result.lc.memory, memoryPercentile: result.lc.memoryPercentile } };
+    return { ...publicResult(result), n: submission.n, took: submission.secondsSinceOpen, inputs: result.inputs, lc: result.lc && { id: result.lc.id, runtime: result.lc.runtime, runtimePercentile: result.lc.runtimePercentile, memory: result.lc.memory, memoryPercentile: result.lc.memoryPercentile } };
   }],
   ['GET', /^\/api\/submission\/(\d+)$/, (m) => {
     const s = findSubmission(Number(m[1]));
@@ -306,6 +320,15 @@ const routes: [string, RegExp, Handler][] = [
       throw new HttpError(403, 'The solution is locked until you solve the problem or give up.');
     }
   }],
+  // the Code view: his own files, no problem and no score (shared/scratch.ts)
+  ['GET', /^\/api\/scratch$/, () => listScratch()],
+  ['POST', /^\/api\/scratch-folder$/, (_m, body) => { makeScratchFolder(String(body.name ?? '')); return { ok: true }; }],
+  ['POST', /^\/api\/scratch-shown$/, (_m, body) => { showScratch(body.name ?? null); return { ok: true }; }],
+  ['GET', /^\/api\/scratch\/([\w./-]+)$/, (m) => ({ code: readScratch(m[1]) })],
+  ['PUT', /^\/api\/scratch\/([\w./-]+)$/, (m, body) => { saveScratch(m[1], requireCode(body)); return { ok: true }; }],
+  ['DELETE', /^\/api\/scratch\/([\w./-]+)$/, (m) => { deleteScratch(m[1]); return { ok: true }; }],
+  ['POST', /^\/api\/scratch\/([\w./-]+)\/rename$/, (m, body) => { renameScratch(m[1], String(body.to ?? '')); return { ok: true }; }],
+  ['POST', /^\/api\/scratch\/([\w./-]+)\/run$/, (m, body) => runScratch(m[1], requireCode(body), typeof body.input === 'string' ? body.input.slice(0, 1024 * 1024) : '')],
   // the debugger (shared/debug.ts): gdb for C++, jdb for Java, one session at a time
   ['POST', /^\/api\/debug\/start\/([^/]+)$/, async (m, body) => {
     const meta = readyMeta(m[1]);
@@ -342,7 +365,7 @@ const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/api\/contests$/, () => loadContests()],
   ['POST', /^\/api\/contests\/sync$/, async () => {
     if (NO_SYNC) throw new HttpError(503, 'syncing is switched off (GYM_NO_SYNC)');
-    return syncContests();
+    return syncCalendar();
   }],
   ['POST', /^\/api\/outside\/sync$/, async () => {
     if (NO_SYNC) throw new HttpError(503, 'syncing is switched off (GYM_NO_SYNC)');
@@ -387,10 +410,23 @@ const routes: [string, RegExp, Handler][] = [
     return { ok: true };
   }],
   ['POST', /^\/api\/settings$/, (_m, body) => {
-    const key = (['coachReviews', 'companion'] as const).find((k) => typeof body[k] === 'boolean'); // one switch a call
-    if (!key) throw new HttpError(400, 'coachReviews or companion must be true or false');
+    const key = (['coachReviews', 'companion', 'weeklySet'] as const).find((k) => typeof body[k] === 'boolean'); // one switch a call
+    if (!key) throw new HttpError(400, 'coachReviews, companion or weeklySet must be true or false');
     writeJson(P.config(), { ...readJson<object>(P.config(), {}), [key]: body[key] });
     return { [key]: body[key] };
+  }],
+  // The Weekly view's button: ask the coach for this week's set now (any agent; the tick asks Claude Code by itself).
+  ['POST', /^\/api\/week\/tick$/, (_m, body) => {
+    tickWeek(String(body.id), body.on === true, new Date());
+    return {};
+  }],
+  ['POST', /^\/api\/weekly\/make$/, () => {
+    try {
+      weeklyMake(new Date(), coach);
+    } catch (e) {
+      throw e instanceof WeeklyRefused ? new HttpError(409, e.message) : e;
+    }
+    return weeklyState(new Date());
   }],
   // The first-run screen and the Settings dialog: name, platform handles, agent. Saving the first time starts the agent.
   ['GET', /^\/api\/setup$/, () => setupInfo(coachEnv().PATH)],
@@ -404,15 +440,33 @@ const routes: [string, RegExp, Handler][] = [
     }
     saveSetup(answers);
     const changed = answers.agent !== before.agent || answers.agentCommand !== before.agentCommand
-      || answers.openrouterKey !== undefined || answers.openrouterModel !== before.openrouterModel;
+      || answers.openrouterKey !== undefined || answers.openrouterModel !== before.openrouterModel || answers.coachEffort !== before.coachEffort
+      || (answers.keyOn ?? before.keyOn) !== before.keyOn;
     if (!before.setupDone) {
       // the first message below is the greeting: the daily one would only repeat it
       writeJson(P.data('app.json'), { ...readJson<object>(P.data('app.json'), {}), lastGreetDay: localDay(new Date()) });
       coach.restart(false);
       coach.request('setup', firstSessionText(answers.name, answers.language));
-    } else if (changed) coach.restart(false); // another agent: its own fresh chat
+    } else if (changed) {
+      // today's chat stays on show (an empty one looked lost to him, 2026-12-20): in the agent's own conversation when it is the same agent
+      coach.restart(answers.agent === before.agent && goesOn(), true);
+    }
     if (!NO_SYNC) void syncOutside().catch((e) => console.error(`outside sync failed: ${e.message}`));
     return setupInfo(coachEnv().PATH);
+  }],
+  // the model button in the dock: the same chat goes on with the new model and effort
+  ['POST', /^\/api\/coach-model$/, (_m, body) => {
+    if (coach.status().busy) throw new HttpError(409, 'The coach is answering: wait until it is done');
+    saveCoachModel(body.model, body.effort);
+    coach.restart(goesOn(), true);
+    return { ok: true };
+  }],
+  // the same button: his own login or the saved key; Claude Code's chat goes on
+  ['POST', /^\/api\/coach-key$/, (_m, body) => {
+    if (coach.status().busy) throw new HttpError(409, 'The coach is answering: wait until it is done');
+    saveKeyOn(body.on);
+    coach.restart(goesOn(), true);
+    return { ok: true };
   }],
   // After an update: start the new build in this one's place. Same port, same token, so the window reloads.
   ['POST', /^\/api\/restart$/, () => {
@@ -476,7 +530,9 @@ const routes: [string, RegExp, Handler][] = [
     } else if (kind === 'external') {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       require('./coach').openExternalTerminal();
-    } else if (kind === 'restart' || kind === 'resume') coach.restart(kind === 'resume');
+    } else if (kind === 'restart' || kind === 'resume') {
+      coach.restart(kind === 'resume');
+    }
     else if (kind === 'hint') coach.request('hint', '/gym-hint');
     else if (kind === 'review') coach.request('review', Number.isInteger(body.n) ? `/gym-review ${body.n}` : '/gym-review');
     else if (kind === 'teach' || kind === 'focus' || kind === 'visual') {
@@ -549,6 +605,19 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, pa
       res.writeHead(200, { 'content-type': found.type, 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' });
       return void res.end(found.data);
     }
+    // a video's picture, through the server: the page itself loads pictures from nowhere else
+    const yt = /^\/api\/yt\/([\w-]{11})$/.exec(pathname);
+    if (yt && req.method === 'GET') {
+      let r: Response | null = null;
+      const signal = AbortSignal.timeout(3000); // for both tries: the browser opens few connections, and Run needs one
+      for (const size of NO_SYNC ? [] : ['maxresdefault', 'hqdefault']) { // an older video has no large one
+        r = await fetch(`https://i.ytimg.com/vi/${yt[1]}/${size}.jpg`, { signal }).catch(() => null);
+        if (r?.ok) break;
+      }
+      if (!r?.ok) return send(404, { error: 'no picture' });
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=2592000', 'x-content-type-options': 'nosniff' });
+      return void res.end(Buffer.from(await r.arrayBuffer()));
+    }
     const dl = /^\/api\/download\/([\w-]+)$/.exec(pathname);
     if (dl && req.method === 'GET') {
       const url = DOWNLOADS.get(dl[1])?.();
@@ -592,7 +661,7 @@ function serveStatic(res: http.ServerResponse, pathname: string) {
     'content-type': MIME[path.extname(file)] || 'application/octet-stream',
     'cache-control': file.includes(`${path.sep}assets${path.sep}`) ? 'max-age=31536000, immutable' : 'no-store',
     'content-security-policy':
-      `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; ` +
+      `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src https://www.youtube-nocookie.com; ` + // the videos (client/src/ui/Video.tsx)
       `worker-src 'self' blob:; connect-src 'self' ws://127.0.0.1:${PORT} ws://localhost:${PORT}; frame-ancestors 'none'`,
     'x-content-type-options': 'nosniff',
   });
@@ -645,7 +714,8 @@ server.on('upgrade', (req, socket, head) => {
     ws.on('message', (data) => {
       try {
         const msg = JSON.parse(data.toString());
-        if (msg?.t === 'input') lastActivity = Date.now();
+        if (msg?.t === 'input' || msg?.t === 'draft') lastActivity = Date.now();
+        if (msg?.t === 'draft') return void (msg.on ? chatDrafts.add(ws) : chatDrafts.delete(ws));
         if (typeof msg?.tab === 'string') tabs.onClientMessage(ws, msg);
         else coach.onClientMessage(ws, msg);
       } catch {
@@ -654,6 +724,7 @@ server.on('upgrade', (req, socket, head) => {
     });
     ws.on('close', () => {
       clients.delete(ws);
+      chatDrafts.delete(ws);
       scheduleIdleExit();
     });
   });
@@ -701,6 +772,8 @@ function watchGym() {
       coach: stamp(P.data('coach.json')),
       chat: chatStamp(),
       plan: stamp(P.data('plan.json')),
+      week: stamp(P.data('week.json')) + new Date().toDateString(), // at midnight what is open moves to the new day
+      weekly: stamp(P.data('weekly.json')) + weekKey(new Date()), // an ask for the set, or Friday 18:00 itself: boot's `weekly` changed
       code: ids.map((id) => stamp(P.workspace(id)) + stamp(P.workspace(id, 'java'))).join('|'), // the line-by-line card plays his newest code
       data: ['events.jsonl', 'submissions.jsonl', 'mistakes.jsonl', 'taxonomy.json', 'outside.json', 'contests.json'].map((f) => stamp(P.data(f))).join('|'),
       problems: ids.map((id) => `${id}=${stamp(path.join(P.problems(), id, 'meta.json'))}`).join('|'),
@@ -717,13 +790,14 @@ function watchGym() {
     if (what.includes('chat')) {
       const busy = chatBusy();
       if (busy !== undefined) coach.agentBusy(busy);
+      try { chatLog(); } catch (e: any) { console.error(`chat log: ${e.message}`); } // this timer must never throw
     }
     if (what.includes('advice')) { // starts a new card's lock clock now, not when the page next asks
       try { listAdvice(); } catch { /* a bad data line: GET /api/advice reports it; this timer must never throw */ }
     }
     if (what.includes('problems')) {
       const list = listProblems().filter((m) => m.status === 'ready');
-      for (const m of list) if (!ready.has(m.id)) broadcast({ t: 'new-problem', id: m.id, title: m.title, topic: m.topics[0], level: m.level, from: m.origin?.site });
+      for (const m of list) if (!ready.has(m.id)) broadcast({ t: 'new-problem', id: m.id, title: m.title, topic: m.topics[0], level: m.level, from: m.origin?.site, set: m.set });
       ready = new Set(list.map((m) => m.id));
     }
     const changed = what.filter((w) => w !== 'coach');
@@ -788,8 +862,19 @@ function watchForUpdate() {
   }, Number(process.env.GYM_UPDATE_CHECK_MS) || 5000).unref();
 }
 
+/** The judge's leftovers on his laptop (shared/cleanup.ts): after every Submit and once at start. */
+function cleanLeftovers() {
+  try {
+    const f = cleanJudge();
+    if (f.removed) console.log(`cleanup: removed ${f.removed} judge leftovers, ${(f.bytes / 1e6).toFixed(1)} MB`);
+  } catch (e: any) {
+    console.error(`cleanup failed: ${e.message}`);
+  }
+}
+
 async function main() {
   initGym();
+  setImmediate(cleanLeftovers);
   if (reopenUnansweredSetup()) console.log('gym/ was set up without asking: the first-run screen asks now');
   const backup = backupCommit(); // one local commit of gym/ per start; never pushed
   if (backup) console.log(`gym/ backup commit: ${backup}`);
@@ -833,10 +918,22 @@ async function main() {
       // his practice on other platforms: read at start and every 30 minutes; a failure is kept in the file, for the page to show
       const sync = () => {
         void syncOutside().catch((e) => console.error(`outside sync failed: ${e.message}`));
-        void syncContests().catch((e) => console.error(`contest sync failed: ${e.message}`));
+        void syncCalendar().catch((e) => console.error(`contest sync failed: ${e.message}`));
       };
       setTimeout(sync, 3000).unref();
       setInterval(sync, 30 * 60 * 1000).unref();
+    }
+    // the weekly set: from Friday 18:00 the coach is asked for it, at a quiet moment (server/weekly.ts)
+    const tick = Number(process.env.GYM_WEEKLY_TICK_MS) || (NO_SYNC ? 0 : 60000); // under test only the one that asks for it
+    if (tick) {
+      setInterval(() => {
+        try {
+          const key = weeklyTick(new Date(), coach, { idleMs: Date.now() - lastActivity, draft: chatDrafts.size > 0 });
+          if (key) console.log(`weekly set ${key}: asked the coach`);
+        } catch (e: any) {
+          console.error(`weekly set: ${e.message}`);
+        }
+      }, tick).unref();
     }
     // first start: seed problems ship as drafts and are built here (the watcher announces them)
     buildSeedProblems().catch((e) => console.error(`building seed problems failed: ${e.message}`));
