@@ -246,8 +246,8 @@ a list of the day's contests each morning (on, at 8:00), the platforms, and "Rat
 
 Apple installs no app from a link outside its store, so this takes a Mac or Windows computer and your own Apple ID.
 
-1. On the computer, download `dsa-gym-<version>.ipa` under **Assets** of the
-   [latest release](https://github.com/justutsav/dsa-gym-starter/releases/latest), and install [Sideloadly](https://sideloadly.io).
+1. On the computer, download the newest `.ipa` in [Releases](https://github.com/justutsav/dsa-gym-starter/releases) (today
+   [version 0.1.9](https://github.com/justutsav/dsa-gym-starter/releases/tag/v0.1.9)), and install [Sideloadly](https://sideloadly.io).
    On Windows it also needs Apple's own iTunes and iCloud, not the Microsoft Store ones: [get both here](https://sideloadly.io/#download).
 2. Connect the iPhone, open the `.ipa` in Sideloadly and sign it with your Apple ID.
 3. On the iPhone, trust your Apple ID in Settings, General, VPN & Device Management, and turn on Developer Mode in
